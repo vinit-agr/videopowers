@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": false,
+    "types": ["node"]
+  },
+  "include": ["kit", "templates/studio/src/runtime/defaults.ts", "templates/studio/src/runtime/geometry.ts", "templates/studio/src/runtime/metrics.ts", "templates/studio/src/runtime/look.ts", "templates/studio/src/runtime/types.ts", "templates/studio/src/runtime/motion.ts", "templates/studio/src/runtime/phrase.ts", "templates/studio/src/runtime/sound.ts"]
+}

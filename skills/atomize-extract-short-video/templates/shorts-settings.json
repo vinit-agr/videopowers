@@ -1,0 +1,72 @@
+{
+  "_about": "Shorts settings for one workspace, read by both the finder (atomize-extract-short-video) and the maker (atomize-create-short-video). Copy into the content workspace and list it under ## Shorts in videopowers.md as 'shorts settings'. Every key is optional; a missing key keeps its default. Keys starting with _ are comments. No look lives here: the look comes from the style package.",
+  "clips": {
+    "min": 8,
+    "max": 10,
+    "backups": 3
+  },
+  "length_s": {
+    "min": 30,
+    "max": 90,
+    "aim": 45
+  },
+  "finder": {
+    "auto_approve": false
+  },
+  "maker": {
+    "stills_stop": true,
+    "max_pause_s": 0.5,
+    "keep_pause_s": 0.3,
+    "fix_rounds": 2,
+    "framing_step": 1.06,
+    "_structure": "what mk plan proposes: stack (the default: hook full screen, one move into the full-width bottom, graphics on the stage above) or classic (speaker, one split stretch, speaker; mk plan proposes it by itself, with the reason, for a short whose face cannot be framed in the bottom window). reward (stack only): graphics or speaker. motion: playful or calm.",
+    "structure": "stack",
+    "reward": "graphics",
+    "motion": "playful"
+  },
+  "captions": {
+    "max_words": 4,
+    "max_chars": 26,
+    "break_gap": 0.35,
+    "case": "as-said"
+  },
+  "hook": {
+    "max_chars": 40,
+    "hold": 3.2
+  },
+  "audio": {
+    "lufs": -14,
+    "true_peak": -1
+  },
+  "end": {
+    "_mode": "loop (back to the first frame), thumbnail (end card with the long video's thumbnail over the speaker in the card), cta (a text line) or note (the default: no card, a very small quiet line with a down arrow at the bottom right of the graphics stage for the last 4 s, end.note). Empty: what the shorts notes ask for, else note.",
+    "mode": "note",
+    "_thumbnail": "the long video's thumbnail image for mode thumbnail, relative to the workspace root. mk start --thumbnail <file> wins over it; with neither there is none.",
+    "thumbnail": "",
+    "line": "",
+    "sub": "",
+    "dur": 2.6,
+    "note": "Watch full \u00b7 link in description",
+    "_close": "how every short ends: tail_s seconds of the speaker's own footage after the last word (at most 1.2; it stops 0.15 s before the next word or sound in the long video, so it can be shorter), the sound fading out over the last sound_fade_s, and the whole frame easing to the stage colour over the last fade_s (0: none; never on a loop).",
+    "tail_s": 1.0,
+    "sound_fade_s": 0.5,
+    "fade_s": 0.35
+  },
+  "sound": {
+    "_sound": "the maker's mix (references/sound.md of the maker): one music track per short, music_db dB under the speech while words are said (aim -18 to -22), rising music_lift_db in pauses, fading in over music_fade_in_s (0 for an energetic hook); sound effects sfx_db under the speech (soft: -24 to -32, always under the music: speech first, music second, effects third), at most about one per sfx_min_gap_s seconds; sfx false proposes none.",
+    "music_db": -20,
+    "music_lift_db": 4,
+    "music_fade_in_s": 0.4,
+    "sfx_db": -28,
+    "sfx_min_gap_s": 3,
+    "sfx": true
+  },
+  "fixes": {},
+  "hashtags": [],
+  "platforms": [
+    "youtube-shorts",
+    "instagram-reels",
+    "tiktok",
+    "linkedin"
+  ]
+}

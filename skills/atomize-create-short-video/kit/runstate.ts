@@ -1,0 +1,143 @@
+/**
+ * The run's own bookkeeping, kept in MK/state.json by the CLI: the user's OK on the stills, the rebuild series of
+ * each short (a `plan --fresh` after drafts starts a new series with its own fix rounds), the background draft
+ * log, and what a cut was made from. Pure or file-local helpers: tested.
+ */
+import fs from "node:fs";
+import path from "node:path";
+
+/** The user's OK on a short's stills sheet: which sheet, when it was written, who approved it and when. */
+export type StillsOk = { sheet: string; mtime: number; date: string; by: string; note?: string };
+
+/** A rebuild series: `n` counts from 1 (the first plan); `base` is the last draft version before it began. */
+export type Series = { n: number; base: number; date: string };
+
+const sheetsIn = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((x) => /^sheet-.*\.jpg$/.test(x)) : []);
+
+/** The newest sheet's file name in a stills folder (by time written), or null. */
+export function newestSheetName(dir: string): string | null {
+  const s = sheetsIn(dir).sort((a, b) => fs.statSync(path.join(dir, a)).mtimeMs - fs.statSync(path.join(dir, b)).mtimeMs);
+  return s.pop() ?? null;
+}
+
+/**
+ * Records the user's OK on a short's stills: the sheet named by `tag` (sheet-<tag>.jpg), else the newest sheet.
+ * Throws when there is no such sheet.
+ */
+export function approveStills(dir: string, by: string, date: string, tag?: string, note?: string): StillsOk {
+  const sheet = tag ? `sheet-${tag}.jpg` : newestSheetName(dir);
+  if (!sheet || !fs.existsSync(path.join(dir, sheet))) throw new Error(tag ? `no ${path.join(dir, `sheet-${tag}.jpg`)}` : `no stills sheet in ${dir} (run stills first)`);
+  return { sheet, mtime: fs.statSync(path.join(dir, sheet)).mtimeMs, date, by, ...(note ? { note } : {}) };
+}
+
+/**
+ * Why the newest stills sheet is not the one the user approved, or null when it is. `draft` prints it as a
+ * warning when the stills stop is on: a change after the OK (a newer sheet, or the approved sheet written again)
+ * goes back to the user, or the main session says why it needs no new OK.
+ */
+export function approvalProblem(dir: string, ok: StillsOk | null | undefined): string | null {
+  const newest = newestSheetName(dir);
+  if (!newest) return "no stills sheet yet: run stills and show the user the sheets before the drafts";
+  if (!ok) return `the stills (${newest}) were never approved: show the user the sheets, then record the OK with mk stills SH --approved`;
+  if (!fs.existsSync(path.join(dir, ok.sheet))) return `the approved ${ok.sheet} is gone; the newest is ${newest}: show it to the user and approve it`;
+  if (ok.sheet !== newest) return `${newest} is newer than the approved ${ok.sheet}: show the user what changed and record a new OK (mk stills SH --ids <id> --approved), or tell the user why it needs none`;
+  if (Math.abs(fs.statSync(path.join(dir, ok.sheet)).mtimeMs - ok.mtime) > 1) return `${ok.sheet} was written again after the OK (stills --tag over it): show it to the user and approve it again`;
+  return null;
+}
+
+/**
+ * The series after `plan --fresh`: a new one when the short has drafts made since the current series began (so
+ * the rebuild gets its own fix rounds and its reviewer only the reviews since), else the current one unchanged.
+ */
+export function nextSeries(cur: Series | null | undefined, lastDraft: number, date: string): Series | null {
+  const base = cur?.base ?? 0;
+  if (lastDraft <= base) return cur ?? null;
+  return { n: (cur?.n ?? 1) + 1, base: lastDraft, date };
+}
+
+/**
+ * The highest draft version this series may render without the user: its first draft, `fixRounds` fix rounds,
+ * and one more per user-approved fix made in this series.
+ */
+export function draftLimit(base: number, fixRounds: number, userFixVersions: number[]): number {
+  return base + 1 + fixRounds + userFixVersions.filter((v) => v > base).length;
+}
+
+/** The fix rounds a draft version uses in its series (0 for the series' first draft). */
+export const roundsUsed = (version: number, base: number) => Math.max(0, version - 1 - base);
+
+/** The review files (review-vN.json) of this series, oldest first. */
+export function reviewsSince(names: string[], base: number): string[] {
+  return names.map((n) => ({ n, m: /^review-v(\d+)\.json$/.exec(n) })).filter((x) => x.m && Number(x.m[1]) > base)
+    .sort((a, b) => Number(a.m![1]) - Number(b.m![1])).map((x) => x.n);
+}
+
+/**
+ * Moves a non-empty log aside before a new run writes it (`draft-run.log` -> `draft-run-<time>.log`, the time it
+ * was last written), so an earlier run's log is never lost. Returns the new name, or null when there was nothing to keep.
+ */
+export function rotateLog(file: string): string | null {
+  if (!fs.existsSync(file) || fs.statSync(file).size === 0) return null;
+  const stamp = new Date(fs.statSync(file).mtimeMs).toISOString().replace(/\.\d+Z$/, "Z").replace(/:/g, "-");
+  const ext = path.extname(file);
+  let out = path.join(path.dirname(file), `${path.basename(file, ext)}-${stamp}${ext}`);
+  for (let k = 2; fs.existsSync(out); k++) out = path.join(path.dirname(file), `${path.basename(file, ext)}-${stamp}-${k}${ext}`);
+  fs.renameSync(file, out);
+  return out;
+}
+
+/**
+ * What changed between the files a cut was made from and the files a cut would use now (after a skill update,
+ * a new --footage, or footage with no sound now taking it from the long video): one line each, empty when none.
+ */
+export function cutSourceChange(made: { picture: string; audio: string }, now: { picture: string; audio: string }): string[] {
+  const out: string[] = [];
+  if (path.resolve(made.picture) !== path.resolve(now.picture)) out.push(`the picture was cut from ${made.picture}; a new cut takes it from ${now.picture}`);
+  if (path.resolve(made.audio) !== path.resolve(now.audio)) out.push(`the sound was cut from ${made.audio}; a new cut takes it from ${now.audio}`);
+  return out;
+}
+
+/**
+ * Frames for a b-roll clip's strip (mk libraries --frames): one every `step` seconds from 0 (at least 1 s apart,
+ * at most `max` frames), tiled `cols` across, so the framing can be read over the whole shot, not only its start.
+ */
+export function stripPlan(duration: number, max = 8, cols = 4): { step: number; times: number[]; cols: number; rows: number } {
+  const d = Math.max(0, duration);
+  const step = Math.max(1, Math.ceil(d / max));
+  const times: number[] = [];
+  for (let t = 0; t < d - 0.05 && times.length < max; t += step) times.push(t);
+  if (!times.length) times.push(0);
+  const c = Math.min(cols, times.length);
+  return { step, times, cols: c, rows: Math.ceil(times.length / c) };
+}
+
+/** The ffmpeg filter for a strip: one frame every `step` s, scaled, with a grid of tenths, tiled. */
+export function stripFilter(p: { step: number; cols: number; rows: number }, width = 360): string {
+  return `select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,${p.step - 0.001})',scale=${width}:-2,` +
+    `drawgrid=w=iw/10:h=ih/10:t=1:c=white@0.3,tile=${p.cols}x${p.rows}:padding=4`;
+}
+
+const PER_SHORT = ["rounds", "user_fixes", "stills_ok", "series"] as const;
+
+/**
+ * The state to write: for the per-short records, an entry this process did not change keeps what is on disk now,
+ * so a long run never wipes out an approval or a series another command recorded while it ran. Pure: tested.
+ */
+export function mergeState<S extends object>(mem: S, start: S | undefined, disk: S | null): S {
+  if (!start || !disk) return mem;
+  const out = { ...mem } as S & Record<string, unknown>;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  for (const k of PER_SHORT) {
+    const get = (o: object, key: string) => ((o as Record<string, unknown>)[key] || {}) as Record<string, unknown>;
+    const m = get(mem, k), s0 = get(start, k), d = get(disk, k);
+    const merged: Record<string, unknown> = { ...d };
+    for (const id of new Set([...Object.keys(m), ...Object.keys(s0)])) {
+      if (!same(m[id], s0[id])) {
+        if (m[id] === undefined) delete merged[id];
+        else merged[id] = m[id];
+      }
+    }
+    (out as Record<string, unknown>)[k] = merged;
+  }
+  return out;
+}
