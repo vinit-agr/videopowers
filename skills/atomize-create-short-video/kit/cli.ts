@@ -7,10 +7,13 @@
  * SH is the finder's output folder (<video>/shorts, or the `into` folder). Everything the maker writes goes in
  * SH/maker/ (SH/maker-test/ for a test run), except its section of the review page.
  *
+ *   look      preview a style package before any clip is approved: mk look <package> [--out DIR] [--studio DIR]
+ *             (a hook frame, a stack frame and a swatch board in one sheet)
  *   start     check the approval and inputs, set up the studio and the look      --only C01,C04 --test --workspace DIR --footage FILE --no-stills --update
  *             --music-dir DIR, --sfx-dir DIR (the long video's own music and sound effects, when not found in its folder)
  *             --thumbnail FILE (the long video's thumbnail for a thumbnail ending, kept for this run)
- *   cut       cut each clip frame-exact with the lip-sync shifts, pauses tightened, fades, loudness
+ *   cut       cut each clip frame-exact with the lip-sync shifts, pauses tightened, join edges on the measured quiet,
+ *             fitted fades, a dissolve at each join (maker.join), a clear frame over short black, loudness
  *   joins     a joins-only listening file per short (MK/<id>/joins.m4a)
  *   plan      write the proposal MK/<id>/plan.json (never over an existing one; --fresh to replace) and MK/<id>/words.md
  *             (--fresh after drafts starts a rebuild series: its own fix rounds, and its reviewer sees only its own reviews)
@@ -36,23 +39,24 @@
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { CANVAS, DRAFT_SCALE, END, LAYOUT, LIMITS, SOUND, STACK } from "../templates/studio/src/runtime/defaults";
+import { CANVAS, DRAFT_SCALE, END, JOINS, LAYOUT, LIMITS, SOUND, STACK } from "../templates/studio/src/runtime/defaults";
 import { stackPlacement, stretchMoments } from "../templates/studio/src/runtime/geometry";
 import type { Look } from "../templates/studio/src/runtime/look";
 import type { ShortData } from "../templates/studio/src/runtime/types";
 import { srt } from "./captions";
-import { balanceResult, bigTextResult, namedResult, objectResult, captionChecks, fileChecks, geometryChecks, numberChecks, openFrames, openResult, phraseResult, placeholderCheck, Result, summary, syncCheck, textSizeResult, usageResult, countResult } from "./checks";
-import { buildCutList, CutList, cutClip, endTail, nextSound, outWords, OutWord, sourceExcerpt, Tail } from "./cut";
+import { balanceResult, bigTextResult, faintResult, namedResult, speakerBlackResult, textPadResult, objectResult, captionChecks, fileChecks, geometryChecks, numberChecks, openFrames, openResult, phraseResult, placeholderCheck, Result, summary, syncCheck, textSizeResult, usageResult, countResult } from "./checks";
+import { blackRuns, buildCutList, CutList, cutClip, dissolveFrames, EdgeReport, endTail, joinFades, nextSound, outWords, OutWord, planHolds, snapEdges, sourceExcerpt, Tail } from "./cut";
 import { checkApproval, Clip, clipFolder, longWords, nextWordStart, pictureSource, readClip } from "./finder";
-import { blobs, contactSheet, contentBox, EAR_WEIGHT, edgesTouched, encoderName, hexToRgb, joinsAudio, loudnessStats, needTools, normalizeLoudness, occupancy, probe, solidShare, soundLevels, videoSheet } from "./media";
-import { ACCEPTABLE, derive, payoffSpans, Plan, planPath, ProblemKind, propose, readPlan } from "./plan";
+import { blobs, contactSheet, contentBox, EAR_WEIGHT, edgesTouched, encoderName, extractFrame, frameLumas, hexToRgb, joinsAudio, loudnessStats, needTools, normalizeLoudness, occupancy, probe, solidShare, soundLevels, videoSheet } from "./media";
+import { ACCEPTABLE, derive, payoffSpans, Plan, planPath, ProblemKind, propose, readPlan, stalePlan } from "./plan";
 import { creditsMd, CreditLine, fontNames, lintPost, postScaffold } from "./post";
 import { buildPage, PageShort } from "./page";
 import { carrySheets, keyFrames, layoutReport, newestSheet, nextStillsTag } from "./sheet";
 import { checkPackage, installStyle, loadLook, StyleInfo } from "./style";
 import { graphicsKeys, graphicsMismatch, installStudio, renderStills, renderVideo, setupStudio, StillJob, typecheck, writeShort } from "./studio";
-import { approvalProblem, approveStills, mergeState, cutSourceChange, draftLimit, nextSeries, reviewsSince, rotateLog, roundsUsed, Series, StillsOk, stripFilter, stripPlan } from "./runstate";
+import { approvalProblem, approveStills, mergeState, cutSourceChange, draftLimit, finalGate, nextSeries, reviewsSince, rotateLog, roundsUsed, Series, StillsOk, stripFilter, stripPlan } from "./runstate";
 import { readJson, run, SKILL, slug, today, writeJson, writeText } from "./util";
 import { creditLineFor, endPreference, findWorkspace, jsonIndexEntry, Keys, LIBRARY_INDEX, libraryEntries, libraryFolders, loadSettings, Settings, tagsFor, thumbnailFile, workspaceKeys } from "./workspace";
 import { AUDIO, Cue, findLongAudio, hookClearFrame, sfxProblems, libraryCandidates, libraryTracks, LongAudio, longVideoCandidates, MusicCandidate, parseCueSheet, parseRoleMap, pickMusic, PlanMusic, PlanSfx, proposeSfx, resolveCueFile, ROLE_MAPS, ROLE_USE, roleFiles, SFX_ROLES, SfxFile, SfxRole, musicStemDb, speechMargin } from "./sound";
@@ -295,6 +299,14 @@ type CutRecord = {
   list: CutList; picture: string; audio: string; kind: string; words: OutWord[]; size: { w: number; h: number }; hash: string;
   /** The stream-copied source stretch the final reads (public path), and the source time of its first frame. */
   source?: { src: string; start: number; w: number; h: number } | null;
+  /** Why the final does not read the source (null source): said by `final`. */
+  source_why?: string;
+  /** The picture holds (a join's dissolve, a clear frame over black), drawn by the runtime in every render. */
+  holds?: ShortData["holds"];
+  /** The join edges moved onto the quiet, and those still cut mid-sound. */
+  edges?: EdgeReport[];
+  /** Black stretches in the speaker's footage too long to hold (frames on the short's timeline). */
+  black?: [number, number][];
 };
 
 function cmdCut(st: State, flags: Record<string, unknown>) {
@@ -305,24 +317,52 @@ function cmdCut(st: State, flags: Record<string, unknown>) {
     const pp = probe(pic.file);
     const audio = pp.audio ? pic.file : (clip.sources.video as string);
     const tail = tailFor(st, clip, audio, pp.duration);
-    const list = buildCutList(clip, fps, { maxPause: st.settings.maker.max_pause_s, keepPause: st.settings.maker.keep_pause_s, applySync: pic.kind === "footage", tail });
+    let list = buildCutList(clip, fps, { maxPause: st.settings.maker.max_pause_s, keepPause: st.settings.maker.keep_pause_s, applySync: pic.kind === "footage", tail });
+    // every join's edges onto the measured quiet near the word edge, and a fade that fits each edge
+    let edges: EdgeReport[] = [];
+    let fades: number | { in: number; out: number }[] = st.settings.maker.join_fade_s ?? JOINS.quietFadeSec;
+    if (list.joins.length && audio && fs.existsSync(audio)) {
+      const t0 = Math.max(0, Math.min(...list.spans.map((x) => x.a)) / fps - 0.6);
+      const t1 = Math.max(...list.spans.map((x) => x.b)) / fps + 0.6;
+      const db = soundLevels(audio, t0, t1 - t0);
+      if (db) {
+        const lv = { t0, step: 0.01, db };
+        const sn = snapEdges(list, lv, longWords(clip, st.sh) ?? clip.words);
+        list = sn.list;
+        edges = sn.edges;
+        fades = joinFades(list, lv, st.settings.maker.join_fade_s);
+      }
+    }
     const out = cutPaths(st, id);
-    cutClip(list, pic.file, audio, out.video, { lufs: st.settings.audio.lufs, tp: st.settings.audio.true_peak }, 0.02, st.settings.end.sound_fade_s ?? END.soundFadeSec);
+    cutClip(list, pic.file, audio, out.video, { lufs: st.settings.audio.lufs, tp: st.settings.audio.true_peak }, fades, st.settings.end.sound_fade_s ?? END.soundFadeSec);
     const words = outWords(clip, list);
     const op = probe(out.video);
+    // the picture holds: a dissolve at each join (the outgoing frame held), a clear frame over a short black stretch
+    const hp = planHolds(list.joins, frameLumas(out.video), fps, dissolveFrames(st.settings.maker.join));
+    const holdDir = path.join(studioOf(st), "public", "shorts", id, "holds");
+    fs.rmSync(holdDir, { recursive: true, force: true });
+    const holds = hp.holds.map((h) => {
+      const name = `hold-${h.frame}.jpg`;
+      if (!fs.existsSync(path.join(holdDir, name))) extractFrame(out.video, h.frame, path.join(holdDir, name));
+      return { from: h.from, to: h.to, src: `shorts/${id}/holds/${name}`, fade: h.fade };
+    });
     // the final reads the source itself when it is at least as tall as the frame (no upscale): one encode from source
     let source: CutRecord["source"] = null;
+    let sourceWhy = "";
     if (pp.height >= CANVAS.h) {
       try {
         const ext = path.extname(pic.file).toLowerCase() || ".mp4";
         const file = path.join(studioOf(st), "public", "shorts", id, `source${ext}`);
         const x = sourceExcerpt(list, pic.file, file);
         if (Math.abs(x.w / x.h - op.width / op.height) < 0.01) source = { src: `shorts/${id}/source${ext}`, start: x.start, w: x.w, h: x.h };
+        else sourceWhy = `the source stretch's shape (${x.w}x${x.h}) differs from the cut's (${op.width}x${op.height})`;
       } catch (e) {
-        say(`${id}: note: no source stretch for the final (${e instanceof Error ? e.message.split("\n")[0] : e}); the final renders from the cut`);
+        sourceWhy = `the source stretch could not be taken (${e instanceof Error ? e.message.split("\n")[0] : e})`;
+        say(`${id}: note: no source stretch for the final: ${sourceWhy}; the final renders from the cut`);
       }
-    }
-    const rec: CutRecord = { list, picture: pic.file, audio, kind: pic.kind, words, size: { w: op.width, h: op.height }, hash: clip.hash, source };
+    } else sourceWhy = `the source footage is ${pp.height} px tall, under the frame's ${CANVAS.h}`;
+    const rec: CutRecord = { list, picture: pic.file, audio, kind: pic.kind, words, size: { w: op.width, h: op.height }, hash: clip.hash, source,
+      ...(source ? {} : { source_why: sourceWhy }), holds, edges, black: hp.long };
     writeJson(out.json, rec);
     const tightened = list.spans.filter((s) => s.before === "pause").length;
     const piecesSec = clip.pieces.reduce((n, p) => n + (p.cut_out - p.cut_in), 0);
@@ -330,7 +370,24 @@ function cmdCut(st: State, flags: Record<string, unknown>) {
       `${list.spans.length} span(s), ${tightened} pause(s) tightened, ${list.joins.length} join(s), ${list.spans.filter((s) => s.shift).length} span(s) lip-sync shifted, ` +
       `picture ${op.width}x${op.height}, sound from ${audio === pic.file ? "the same file" : audio} -> ${out.video}${source ? `; the final reads the source (${source.w}x${source.h}, stream-copied)` : `; the final renders from this cut (the source is under ${CANVAS.h} px tall, lightly sharpened)`}`);
     say(`  close: ${tailLine(tail)}`);
+    for (const line of joinLines(list, edges, holds, hp.long)) say(`  ${line}`);
   }
+}
+
+/** What `cut` says about the joins: edges moved onto quiet, edges still cut mid-sound, the picture holds, black left. */
+function joinLines(list: CutList, edges: EdgeReport[], holds: NonNullable<ShortData["holds"]>, long: [number, number][]): string[] {
+  const fps = list.fps;
+  const out: string[] = [];
+  const moved = edges.filter((e) => e.to !== e.from);
+  const loud = edges.filter((e) => e.loud);
+  const at = (e: EdgeReport) => (list.spans[e.join].out / fps).toFixed(2);
+  if (list.joins.length) out.push(`joins: ${list.joins.length}; ${moved.length} edge(s) moved onto the quiet near the word (${moved.map((e) => `${e.side} at ${at(e)} s ${e.from > e.to ? "-" : "+"}${Math.abs(e.to - e.from)} fr, ${e.dbFrom} -> ${e.dbTo} dB`).join("; ") || "all already quiet"})`);
+  if (loud.length) out.push(`joins still cut mid-sound (no quiet in the source there; listen in joins.m4a): ${loud.map((e) => `${e.side} edge at ${at(e)} s (${e.dbTo} dBFS)`).join(", ")}`);
+  const dis = holds.filter((h) => h.fade).length;
+  if (list.joins.length) out.push(dis ? `picture: a ${holds.find((h) => h.fade)!.to - holds.find((h) => h.fade)!.from}-frame dissolve at ${dis} join(s) (a hard cut during the stack's move)` : "picture: hard cuts at the joins (maker.join)");
+  for (const h of holds.filter((x) => !x.fade)) out.push(`picture: the speaker's footage is black ${(h.from / fps).toFixed(2)}-${(h.to / fps).toFixed(2)} s: the nearest clear frame is held over it`);
+  for (const [a, b] of long) out.push(`picture: the speaker's footage is black ${(a / fps).toFixed(2)}-${(b / fps).toFixed(2)} s, too long to hold: a stage 1 change (cut around it)`);
+  return out;
 }
 
 /**
@@ -616,6 +673,7 @@ function cmdSfx(st: State, flags: Record<string, unknown>) {
 
 function cmdPlan(st: State, flags: Record<string, unknown>) {
   const look = lookOf(st);
+  const guessed: Record<string, string[]> = {};
   for (const id of idsOf(st, flags)) {
     const clip = readClip(st.sh, id);
     const cut = readCut(st, id);
@@ -637,7 +695,14 @@ function cmdPlan(st: State, flags: Record<string, unknown>) {
     if (fallback) proposal.notes = proposal.notes ? `${fallback} ${proposal.notes}` : fallback;
     // one music track in the rule order, and the structure's soft sound effects
     const mu = musicFor(st, id, "");
-    if (mu.pick) proposal.music = toPlanMusic(mu.pick, mu.mood);
+    if (mu.pick) {
+      proposal.music = toPlanMusic(mu.pick, mu.mood);
+      // no cue sheet places a track under this clip: the pick is a guess, the same for every short
+      if (!mu.pick.under) {
+        (guessed[mu.pick.file] = guessed[mu.pick.file] || []).push(id);
+        proposal.music.why = `${proposal.music.why || ""} (a guess: no cue sheet says what played under this clip; pick one per short)`.trim();
+      }
+    }
     try {
       proposal.sfx = sfxFor(st, id, proposal, sfxRoleFiles(st));
     } catch (e) {
@@ -647,8 +712,16 @@ function cmdPlan(st: State, flags: Record<string, unknown>) {
     say(`${id}: music ${mu.pick ? `${mu.pick.file} (${mu.pick.source})` : `none fits: mk music SH --ids ${id} lists the candidates; a generated track needs the user's OK on the price`}; ${proposal.sfx.length} sound effect(s)`);
     const f = planPath(st.mk, id);
     if (fs.existsSync(f) && !flags.fresh) {
-      say(`${id}: keeps ${f} (--fresh replaces it)`);
       const kept = readPlan(f);
+      if (kept.hash && clip.hash && kept.hash !== clip.hash) {
+        // a stage 1 change since this plan was written: say so plainly, with what no longer fits
+        const bad = stalePlan(kept, clip.words, proposal);
+        say(`${id}: STALE PLAN: the clip changed in stage 1 since ${f} was written (hash ${kept.hash} -> ${clip.hash}).` +
+          ` Either plan --fresh --ids ${id} (a new proposal; carry the hook, music and graphic ideas over by hand), or fix it by hand and set its "hash" to ${clip.hash}:`);
+        for (const line of bad.length ? bad : ["every anchor is still said; check the moments' times in words.md"]) say(`  - ${line}`);
+        continue;
+      }
+      say(`${id}: keeps ${f} (--fresh replaces it)`);
       if (!kept.music) say(`  ${id}: the plan has no music: mk music SH --ids ${id} lists the candidates, --set writes the pick`);
       if (!kept.sfx.length && proposal.sfx.length) say(`  ${id}: the plan has no sound effects: mk sfx SH --ids ${id} --set writes the ${proposal.sfx.length} proposed`);
       continue;
@@ -665,6 +738,10 @@ function cmdPlan(st: State, flags: Record<string, unknown>) {
     }
     writeJson(f, proposal);
     say(`${id}: proposal -> ${f} (a copy stays in plan.proposal.json); words -> ${path.join(st.mk, id, "words.md")}`);
+    say(`  ${id}: the proposal's tones are guesses from the words around each label (a "not" or "never" before it flips it), and the hook's accent lights only a short good part: check both against what is said`);
+  }
+  for (const [file, ids] of Object.entries(guessed)) {
+    if (ids.length > 1) say(`note: ${ids.length} shorts (${ids.join(", ")}) got the same track, ${path.basename(file)}, because no cue sheet (music-cues.json with from_s, to_s) says what played under each clip: choose one per short by its mood (mk music SH --ids <id> --mood <mood>, then --set N), or ask the user`);
   }
 }
 
@@ -749,6 +826,7 @@ function deriveFor(st: State, id: string, given?: Plan) {
     thumbnail: plan.end.mode === "thumbnail" ? thumbnailCopy(st, id) : null,
     endWanted: endWanted(st),
     source: cut.source ?? null,
+    holds: cut.holds ?? [],
     mediaInfo: (file) => {
       try {
         const p = probe(resolveFile(st, file));
@@ -897,7 +975,7 @@ function versions(dir: string, id: string): number[] {
  */
 function graphicChecks(st: State, id: string, d: ShortData, look: Look): Result[] {
   const drawn = d.moments.filter((m) => !m.media && m.layout !== "broll");
-  if (!drawn.length) return [balanceResult([]), openResult([], d.fps), textSizeResult("", false), bigTextResult("", false, false), usageResult([], false), objectResult([]), countResult("", false), phraseResult("", d, false)];
+  if (!drawn.length) return [balanceResult([]), openResult([], d.fps), textSizeResult("", false), bigTextResult("", false, false), usageResult([], false), objectResult([]), countResult("", false), phraseResult("", d, false), textPadResult("", false), faintResult("", false)];
   const dir = path.join(st.mk, id, "fill");
   const builtAt = (m: ShortData["moments"][number]) => {
     const seg = d.layouts.find((l) => l.layout === m.layout && m.from >= l.from && m.from < l.to);
@@ -919,7 +997,8 @@ function graphicChecks(st: State, id: string, d: ShortData, look: Look): Result[
   const panelOf = (m: { layout: string }) => (m.layout === "card" ? LAYOUT.panel : m.layout === "stack" ? STACK.panel : LAYOUT.graphic);
   const region = (m: { layout: string }) => {
     const s = panelOf(m);
-    return { x: s.x + LAYOUT.slotPad, y: s.y + LAYOUT.slotPad, w: s.w - 2 * LAYOUT.slotPad, h: s.h - 2 * LAYOUT.slotPad };
+    const pad = m.layout === "stack" ? STACK.slotPad : LAYOUT.slotPad;
+    return { x: s.x + pad, y: s.y + pad, w: s.w - 2 * pad, h: s.h - 2 * pad };
   };
   const share = (m: { layout: string }) => { const r = region(m), p = panelOf(m); return (r.w * r.h) / (p.w * p.h); };
   const measure = (file: string, r: ReturnType<typeof region>, scale: number) => {
@@ -943,10 +1022,11 @@ function graphicChecks(st: State, id: string, d: ShortData, look: Look): Result[
     return { id: m.id, w: b.right - b.left, h: b.bottom - b.top, empty: b.empty };
   });
   // object size: the solid connected shapes of strong ink in the graphic box, each built graphic
-  const objects = drawn.map((m, k) => ({ id: m.id, blobs: blobs(built[k].out, region(m), bg, 0.5, LIMITS.strongInk) }));
+  // in a stack one object is judged against the whole stage, not the box inside its margin
+  const objects = drawn.map((m, k) => ({ id: m.id, blobs: blobs(built[k].out, m.layout === "stack" ? STACK.panel : region(m), bg, 0.5, LIMITS.strongInk) }));
   const stack = d.layouts.some((l) => l.layout === "stack");
   const src = graphicsSrc(st, id);
-  return [balanceResult(balance), openResult(open, d.fps), textSizeResult(src, true), bigTextResult(src, true, stack), usageResult(usage, stack), objectResult(objects), countResult(src, true), phraseResult(src, d, true)];
+  return [balanceResult(balance), openResult(open, d.fps), textSizeResult(src, true), bigTextResult(src, true, stack), usageResult(usage, stack), objectResult(objects), countResult(src, true), phraseResult(src, d, true), textPadResult(src, true), faintResult(src, true)];
 }
 
 /** One line for the stills stop: the music pick and the sound effects. */
@@ -1015,6 +1095,7 @@ function runChecks(st: State, id: string, file: string, final: boolean): { resul
     syncCheck(cut.list, clip, cut.kind === "footage"),
     ...geometryChecks(d, look, 1),
     ...captionChecks(d, look, st.settings.captions.max_words),
+    speakerBlackResult(blackRuns(frameLumas(cutPaths(st, id).video)), cut.holds ?? [], d.fps),
     ...numberChecks(d, clip, src),
     placeholderCheck(d, src, final),
     namedResult(src, d),
@@ -1027,7 +1108,17 @@ function runChecks(st: State, id: string, file: string, final: boolean): { resul
   return { results, out };
 }
 
+/** Lines said once per run (a limit of the source, not of a plan): "ending settles" per short, gathered. */
+const RUN_NOTES: string[] = [];
+
+function sayRunNotes() {
+  if (!RUN_NOTES.length) return;
+  say(`note (once for this run): ${RUN_NOTES.length} short(s) end less than ${END.settleSec} s after the last word because the source has no more room (${RUN_NOTES.join(", ")}): nothing to fix in the plan`);
+  RUN_NOTES.length = 0;
+}
+
 function printChecks(id: string, results: Result[], out: string) {
+  for (const r of results) if (r.note && r.name === "ending settles") RUN_NOTES.push(`${id} ${r.note}`);
   const s = summary(results);
   say(`${id}: checks ${s.pass ? "pass" : "FAIL"} (${s.errors} error(s), ${s.warnings} warning(s)) -> ${out}`);
   for (const r of results.filter((x) => !x.pass)) say(`  ${r.level}: ${r.name}: ${r.detail}`);
@@ -1054,6 +1145,7 @@ function draftInBackground(st: State, ids: string[], flags: Record<string, unkno
   child.unref();
   fs.writeFileSync(path.join(st.mk, "draft-run.pid"), String(child.pid ?? ""));
   say(`drafts rendering in the background for ${ids.join(", ")} (pid ${child.pid}); log -> ${log}`);
+  if (typeof flags["user-fix"] === "string") say(`each new draft is recorded as a user-approved fix ("${flags["user-fix"]}"): final accepts it once its checks pass`);
   say(`wait: check the log every minute or two with short calls (it ends with "draft run finished"), or \`mk status SH\`; never one call longer than 10 min`);
 }
 
@@ -1102,7 +1194,11 @@ function cmdDraft(st: State, flags: Record<string, unknown>) {
       process.exitCode = 1;
       continue;
     }
-    if (userFix && v > maxV) recordUserFix(st, id, userFix, v);
+    // a fix the user asked for is recorded whatever the round: final then accepts this draft once its checks pass
+    if (userFix) {
+      recordUserFix(st, id, userFix, v);
+      say(`${id}: v${v} is a user-approved fix ("${userFix}"), not a fix round: final accepts it once its checks pass, without a fresh review`);
+    }
     const raw = path.join(dir, `${id}-v${v}.raw.mp4`);
     const out = path.join(dir, `${id}-v${v}.mp4`);
     renderVideo(studioOf(st), id, raw, "draft");
@@ -1133,6 +1229,7 @@ function cmdDraft(st: State, flags: Record<string, unknown>) {
     say(`${id}: draft v${v} -> ${out}`);
     printChecks(id, results, co);
   }
+  sayRunNotes();
   if (process.env.MK_DRAFT_RUN) {
     say(`draft run finished ${new Date().toISOString()}`);
     fs.rmSync(path.join(st.mk, "draft-run.pid"), { force: true });
@@ -1157,6 +1254,7 @@ function cmdCheck(st: State, flags: Record<string, unknown>) {
     const { results, out } = runChecks(st, id, n.file, n.final);
     printChecks(id, results, out);
   }
+  sayRunNotes();
 }
 
 const finalName = (st: State, id: string) => `${id}-${slug(readClip(st.sh, id).hook_title || id)}`;
@@ -1178,18 +1276,18 @@ function cmdFinal(st: State, flags: Record<string, unknown>) {
     const rev = latestReview(st, id);
     const dv = versions(path.join(st.mk, id, "drafts"), id).pop() ?? 0;
     const uf = dv ? userFixFor(st, id, dv) : null;
-    const ufChecks = uf ? readJson<any>(path.join(st.mk, id, "drafts", `${id}-v${dv}-checks.json`), null as any) : null;
-    const reviewed = Boolean(rev && rev.verdict === "pass" && Number(/\d+/.exec(rev.file)![0]) >= dv);
-    if (!reviewed && !(uf && ufChecks?.pass) && !flags.force) {
-      say(`${id}: no passing fresh review of the newest draft (v${dv}) yet, and it is not a user-approved fix whose checks pass: final not rendered (--force renders anyway)`);
+    const checks = dv ? readJson<any>(path.join(st.mk, id, "drafts", `${id}-v${dv}-checks.json`), null as any) : null;
+    const gate = finalGate({ draft: dv, review: rev ? { verdict: rev.verdict, version: Number(/\d+/.exec(rev.file)![0]) } : null, userFix: uf ? uf.note : null, checks });
+    if (!gate.ok && !flags.force) {
+      say(`${id}: final not rendered: ${gate.why} (--force renders anyway)`);
       process.exitCode = 1;
       continue;
     }
-    if (!reviewed && uf) say(`${id}: v${dv} is the user's fix ("${uf.note}") and its checks pass: rendering the final`);
+    say(`${id}: ${gate.ok ? gate.why : `--force: ${gate.why}`}: rendering the final`);
     const out = finalPath(st, id);
     const raw = out.replace(/\.mp4$/, ".raw.mp4");
     const d0 = readData(st, id);
-    if (!d0.source) say(`${id}: note: the final renders from the cut (no source footage at least ${CANVAS.h} px tall); one more encode than from source`);
+    if (!d0.source) say(`${id}: note: the final renders from the cut, one more encode than from source: ${readCut(st, id).source_why || "cut.json names no source stretch (run cut again to take one)"}`);
     renderVideo(studioOf(st), id, raw, "final", { source: Boolean(d0.source) });
     normalizeLoudness(raw, out, st.settings.audio.lufs, st.settings.audio.true_peak);
     fs.rmSync(raw, { force: true });
@@ -1201,6 +1299,7 @@ function cmdFinal(st: State, flags: Record<string, unknown>) {
     say(`${id}: final -> ${out}; captions -> ${srtFile}`);
     printChecks(id, results, co);
   }
+  sayRunNotes();
 }
 
 // ---------------------------------------------------------------- post, credits, page, handover
@@ -1441,6 +1540,33 @@ function meanLuma(file: string, at: string): number | null {
 
 // ---------------------------------------------------------------- main
 
+/**
+ * `mk look <package>`: a preview of a style package before any clip is approved: a hook frame, a stack frame and
+ * a swatch board (colours, type sizes, its icons), rendered with the studio's runtime into one sheet. The studio
+ * is a scratch copy (`--studio DIR`, else one in the temp folder, reused); the sheet goes to `--out DIR`, else
+ * next to that studio.
+ */
+function cmdLook(pkg: string, flags: Record<string, unknown>) {
+  const bad = checkPackage(pkg);
+  if (bad.length) throw new Error(bad.join("\n"));
+  const studio = typeof flags.studio === "string" ? path.resolve(flags.studio) : path.join(os.tmpdir(), "atomize-look-studio");
+  setupStudio(studio, true);
+  const style = installStyle(studio, pkg);
+  say(`look: style package ${style.name}; studio ${studio}${style.parts?.length ? `; parts.tsx exports ${style.parts.join(", ")}` : ""}${style.icons ? `; ${style.icons} icon file(s)` : ""}`);
+  installStudio(studio);
+  const tc = typecheck(studio);
+  if (tc) throw new Error(`the package does not typecheck in the studio:\n${tc}`);
+  const outDir = typeof flags.out === "string" ? path.resolve(flags.out) : path.join(path.dirname(studio), `look-${style.name}`);
+  const iconDir = path.join(studio, "public", "style", "icons");
+  const icons = fs.existsSync(iconDir) ? fs.readdirSync(iconDir).filter((n) => /\.(svg|png|webp)$/i.test(n)).sort() : [];
+  const boards = ["hook", "stack", "swatches"] as const;
+  const jobs: StillJob[] = boards.map((b) => ({ comp: "look", frame: 0, out: path.join(outDir, `look-${b}.jpg`), props: { board: b, icons }, scale: 0.5 }));
+  renderStills(studio, jobs, path.join(outDir, "look-job.json"));
+  const sheet = path.join(outDir, `look-${style.name}.jpg`);
+  contactSheet(jobs.map((j, k) => ({ file: j.out, label: boards[k] })), sheet, 3, 360, 640);
+  say(`look sheet: ${sheet} (the hook frame, a stack frame, the swatches): show it to the user before the clips are made`);
+}
+
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const { pos, flags } = parseArgs(rest);
@@ -1449,8 +1575,9 @@ async function main() {
     return;
   }
   const sh = pos[0] ? path.resolve(pos[0]) : "";
-  if (!sh || !fs.existsSync(sh)) throw new Error(`give the shorts folder (SH) as an absolute path${sh ? `: ${sh} does not exist` : ""}`);
+  if (!sh || !fs.existsSync(sh)) throw new Error(`give the ${cmd === "look" ? "style package folder" : "shorts folder (SH)"} as an absolute path${sh ? `: ${sh} does not exist` : ""}`);
   if (cmd === "start") return cmdStart(sh, flags);
+  if (cmd === "look") return cmdLook(sh, flags);
   const st = loadState(sh, flags.test === undefined ? undefined : Boolean(flags.test));
   switch (cmd) {
     case "cut": return cmdCut(st, flags);

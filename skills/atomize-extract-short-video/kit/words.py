@@ -16,6 +16,7 @@ SENTENCE_END = re.compile(r"[.?!]['\")\]]*$")
 GAP_SPLIT = 1.5      # a pause this long ends a sentence even without punctuation
 GAP_FLAG = 1.0       # a pause this long before a sentence is shown as GAP
 LONG_SENTENCE = 30.0  # an unpunctuated stretch longer than this is cut at its longest pause
+FRAG_S = 0.15        # a "sentence" shorter than this is a sliver of a word left at an edit's cut point
 
 OPENERS = {"so", "and", "but", "or", "because", "also", "plus", "then", "anyway", "which", "now", "okay", "ok"}
 DANGLING = {"he", "she", "they", "it", "this", "that", "these", "those", "them", "his", "her", "their", "its",
@@ -138,9 +139,17 @@ def sentences(words: list[dict]) -> list[dict]:
         i0, i1 = g[0], g[-1]
         gap = words[i0]["s"] - words[i0 - 1]["e"] if i0 > 0 else 0.0
         text = " ".join(words[i]["w"] for i in g)
+        flags = sentence_flags(text, gap)
+        if words[i1]["e"] - words[i0]["s"] < FRAG_S:
+            flags.insert(0, "FRAG")
         out.append({"n": n, "id": sid(n), "start": words[i0]["s"], "end": words[i1]["e"], "i0": i0, "i1": i1,
-                    "text": text, "gap": round(gap, 2), "flags": sentence_flags(text, gap)})
+                    "text": text, "gap": round(gap, 2), "flags": flags})
     return out
+
+
+def fragment_words(sents: list[dict]) -> set[int]:
+    """Word indexes inside FRAG sentences: slivers of a word left at the long video's cut points."""
+    return {i for s in sents if "FRAG" in (s.get("flags") or []) for i in range(s["i0"], s["i1"] + 1)}
 
 
 def _split_long(g: list[int], words: list[dict]) -> list[list[int]]:
@@ -180,7 +189,8 @@ def sentences_md(sents: list[dict]) -> str:
     lines = ["# Sentences", "",
              "Every sentence of the long video, numbered. Times are seconds on the words timeline. Flags: GAP = a long",
              "pause before it, OPENER = starts with a joining word, REF = starts with a word that points back,",
-             "NUM = says a number, Q = a question.", ""]
+             "NUM = says a number, Q = a question, FRAG = a sliver of a word (under 0.15 s) left at a cut of the",
+             "long video, not a sentence: never start or end a clip on it; a piece that crosses it skips it.", ""]
     for s in sents:
         fl = f"  [{' '.join(s['flags'])}]" if s["flags"] else ""
         lines.append(f"{s['id']} {fmt_t(s['start'])}-{fmt_t(s['end'])}{fl}  {s['text']}")

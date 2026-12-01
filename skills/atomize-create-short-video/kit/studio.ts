@@ -11,7 +11,7 @@ import { copyDir, must, run, STUDIO_TEMPLATE, writeJson, writeText } from "./uti
 
 const RUNTIME_FILES = (rel: string) =>
   rel === "node_modules" || rel.startsWith("node_modules") || rel.startsWith(path.join("src", "shorts")) ||
-  rel === path.join("src", "style.ts") || rel.startsWith("design") || rel.startsWith("public") || rel.startsWith("out");
+  rel === path.join("src", "style.ts") || rel === path.join("src", "style-parts.ts") || rel.startsWith("design") || rel.startsWith("public") || rel.startsWith("out");
 
 export function setupStudio(studio: string, update = false): { created: boolean } {
   const created = !fs.existsSync(path.join(studio, "package.json"));
@@ -33,7 +33,8 @@ export function graphicsStub(id: string, moments: { id: string; idea: string }[]
   return `// Graphics for ${id}. One component per moment id in plan.json; a moment with no component shows a placeholder.
 // Read references/graphics.md first. Colours and fonts from props.look (or STYLE in ../../style), sizes from
 // props.sizes, layout from box. Moments in one graphics stretch carry over: share positions as constants here,
-// and an optional \`stage\` component stays under every moment of the stretch.
+// and an optional \`stage\` component stays under every moment of the stretch. Playful motion: Pop, Rise, Words,
+// Cascade, Typewriter, Sweep, Pulse, StepBack from ../../runtime/slot; the style's shared parts from ../../style-parts.
 import React from "react";
 import type { Graphics } from "../../runtime/slot";
 

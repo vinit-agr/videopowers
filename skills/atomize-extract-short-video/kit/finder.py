@@ -74,9 +74,13 @@ def cmd_prepare(a) -> int:
     bad = paths.missing_inputs(inp)
     if bad:
         raise Stop("missing inputs:\n  " + "\n  ".join(bad))
-    ws = Path(a.workspace).resolve() if a.workspace else paths.find_workspace(vd)
-    if a.workspace and not (ws / "videopowers.md").is_file():
-        raise Stop(f"no videopowers.md in {ws}")
+    ws_note = ""
+    if a.workspace:
+        ws = Path(a.workspace).resolve()
+        if not (ws / "videopowers.md").is_file():
+            raise Stop(f"no videopowers.md in {ws}")
+    else:
+        ws, ws_note = paths.locate_workspace(vd)
     keys = paths.workspace_keys(ws)
     settings = paths.load_settings(keys)
     sh.mkdir(parents=True, exist_ok=True)
@@ -119,6 +123,10 @@ def cmd_prepare(a) -> int:
         media.working_copy(picture, audio, work, pinfo["fps"])
     face = make_face(work, pinfo["duration"], a.face)
     R.write_json(sh / "face.json", face)
+    black = black_for(sh, work, src_key)
+    if black:
+        notes.append(f"the picture is black in {len(black)} stretch(es) (SH/black.json): check warns about a piece "
+                     "that holds one")
 
     data = {"kit": paths.KIT_NAME, "video": vd.name, "video_folder": str(vd), "shorts": str(sh),
             "layout": inp["layout"], "inputs": {k: inp[k] for k in ("words", "video", "footage", "sync", "script",
@@ -133,11 +141,26 @@ def cmd_prepare(a) -> int:
     print(f"layout: {inp['layout']}; picture from the {data['picture_from']}; {len(words)} words; "
           f"{len(sync)} lip-sync stretches; face by {face['method']} at x {face['x']}")
     print(f"workspace: {keys['root'] or 'none (neutral defaults, no used-clips list)'}")
+    if ws_note:
+        print(ws_note)
     print(f"clips: {settings['clips']['min']} to {settings['clips']['max']}, {settings['clips']['backups']} backups"
           + ("; auto-approve on" if data["auto"] else ""))
     for n in notes:
         print(f"note: {n}")
     return 0
+
+
+def black_for(sh: Path, work: Path, src_key: dict, fresh: bool = False) -> list[dict]:
+    """The black stretches of the working copy, kept in SH/black.json for the source it was made from."""
+    f = sh / "black.json"
+    old = R.read_json(f, {}) or {}
+    if not fresh and old.get("source") == src_key:
+        return old.get("stretches") or []
+    if not Path(work).is_file():
+        return []
+    stretches = media.black_stretches(Path(work))
+    R.write_json(f, {"source": src_key, "stretches": stretches})
+    return stretches
 
 
 def reapply_fixes(words: list[dict], fixes: list[dict]) -> tuple[list[dict], list[str]]:
@@ -278,9 +301,15 @@ def run_check(sh: Path) -> tuple[list[dict], dict]:
             r["pass"] = False
         seen.add(cid)
         results.append(r)
+    by = {x["id"]: x for x in results}
     for cid, others in CL.near_copies(results).items():
-        r = next(x for x in results if x["id"] == cid)
-        r["warnings"].append(f"shares most of its seconds with {', '.join(others)}: pick at most one")
+        r = by[cid]
+        shares = "; ".join(CL.overlap_note(r, by[o]) for o in others)
+        r["warnings"].append(f"overlaps {', '.join(others)} ({shares}): pick at most one; each is the other's "
+                             "alternative")
+    black = (R.read_json(sh / "black.json", {}) or {}).get("stretches") or []
+    for r in results:
+        r["warnings"] += CL.black_in_pieces(r.get("pieces") or [], black)
     fixes = R.read_json(sh / "fixes.json", []) or []
     for r in results:
         for line in CL.fix_caveats(r.get("pieces") or [], fixes):
@@ -298,6 +327,9 @@ def run_check(sh: Path) -> tuple[list[dict], dict]:
 
 def cmd_check(a) -> int:
     sh = Path(a.sh).resolve()
+    inp = load_ctx(sh)
+    if not (sh / "black.json").is_file() and inp.get("work"):
+        black_for(sh, Path(inp["work"]), inp.get("work_source") or {})
     results, cands = run_check(sh)
     picks = R.load_picks(sh)
     slim = [{k: v for k, v in r.items() if k != "pieces"} | {"pieces": [{x: p[x] for x in ("start", "end", "cut_in",
@@ -318,9 +350,11 @@ def cmd_check(a) -> int:
             print(f"    fail: {f}")
         for w in r["warnings"]:
             print(f"    check: {w}")
-    inp = load_ctx(sh)
     chosen, aside = CL.distinct(results, inp["settings"])
     mn = inp["settings"]["clips"]["min"]
+    hit, n_titles = CL.audience_titles(results, inp["settings"]["hook"].get("audience_words") or [])
+    if n_titles >= 3 and hit == n_titles:
+        print("note: every passing title uses an audience word: vary them, not every title needs one")
     line = f"{n_pass} of {len(results)} pass"
     if aside:
         line += f"; {len(chosen)} distinct after near copies are set aside ({', '.join(sorted(aside))})"
@@ -463,8 +497,11 @@ def pick_dry_run(results: list[dict], settings: dict, ids: list[str], bks: list[
     """What pick would hand over, without writing anything."""
     chosen, aside = CL.distinct(results, settings)
     n_pass = sum(1 for r in results if r.get("pass"))
+    by = {r["id"]: r for r in results}
     print(f"dry run, nothing written. {n_pass} of {len(results)} pass; {len(chosen)} distinct after near copies"
-          + (f" (set aside: {', '.join(f'{k} copies {v}' for k, v in sorted(aside.items()))})" if aside else ""))
+          + (" (set aside, each an alternative to its twin: "
+             + ", ".join(f"{k} for {v}, {CL.overlap_note(by[k], by[v])}" for k, v in sorted(aside.items())) + ")"
+             if aside else ""))
     if ids:
         by = {r["id"]: r for r in results}
         bad = [i for i in ids + bks if not (by.get(i) or {}).get("pass")]
@@ -631,7 +668,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument(f"--{k}")
     p.add_argument("--research", nargs="*", default=[])
     p.add_argument("--face", choices=["auto", "motion", "opencv", "centre"], default="auto")
-    p.add_argument("--workspace", help="the folder holding videopowers.md, when it is not above the video folder")
+    p.add_argument("--workspace", help="the folder holding videopowers.md, when it is not above or beside the video "
+                   "folder")
     for name, h in (("sentences", "numbered sentences"), ("check", "check every candidate"),
                     ("review", "build the review page"), ("index", "rewrite index.md")):
         s = sub.add_parser(name, help=h)

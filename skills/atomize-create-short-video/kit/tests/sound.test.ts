@@ -13,6 +13,7 @@ import {
 } from "../sound";
 import { DEFAULT_SETTINGS, libraryEntries, libraryKind, loadSettings, Settings } from "../workspace";
 import { clipFixture, CLASSIC } from "./fixture";
+import { findLongAudio } from "../sound";
 
 const fps = 30;
 const music = (o: Partial<Music> = {}): Music => ({
@@ -56,12 +57,15 @@ describe("the music's mix", () => {
 });
 
 describe("the long video's music", () => {
-  it("reads a JSON cue sheet (seconds, a source's licence) and a markdown one", () => {
+  it("reads a JSON cue sheet (from_s and to_s on the long video's timeline, a source's licence) and a markdown one", () => {
     const j = parseCueSheet(JSON.stringify({ cues: [
-      { id: "c1", src: "audio/music/c1-v2.m4a", from: "start", to: 0, a: 0, b: 100.5, mood: "hook", source: { licence: "own" } },
-      { src: "c2.m4a", start_s: 99, end_s: 200 },
-      { src: "notes.txt", a: 0, b: 1 },
-    ] }), "music-plan.json");
+      { id: "c1", src: "audio/music/c1-v2.m4a", from_s: 0, to_s: 100.5, mood: "hook", source: { licence: "own" } },
+      { file: "c2.m4a", from_s: 99, to_s: 200 },
+      { src: "notes.txt", from_s: 0, to_s: 1 },
+      // not a cue of this edit (an analysis of reference tracks: s and e per file)
+      { file: "ref.m4a", s: 0, e: 30 },
+      { file: "ref2.m4a", start_s: 99, end_s: 200 },
+    ] }), "music-cues.json");
     expect(j.map((c) => [c.file, c.from, c.to, c.mood, c.credit])).toEqual([["audio/music/c1-v2.m4a", 0, 100.5, "hook", "own"], ["c2.m4a", 99, 200, "", ""]]);
     const m = parseCueSheet("# Cues\n- cue-a.mp3: 0:00-1:49 calm\n| cue-b.wav | 1:47 to 3:23 | warm |\n", "cue-sheet.md");
     expect(m.map((c) => [c.file, c.from, c.to, c.mood])).toEqual([["cue-a.mp3", 0, 109, "calm"], ["cue-b.wav", 107, 203, "warm"]]);
@@ -251,5 +255,28 @@ describe("the libraries file's music and sound-effect rows", () => {
     expect(s.sound.music_db).toBe(-6);
     expect(s.sound.music_fade_in_s).toBe(2);
     expect(s.sound.sfx).toBe(false);
+  });
+});
+
+describe("finding the long video's own music", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "long-audio-"));
+  const put = (rel: string, text = "x") => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
+  put("assets/music/cue-1.m4a");
+  put("assets/music/reference/other-creator/cues/track.m4a");
+  put("assets/music/reference/other-creator/cues.json", JSON.stringify({ cues: [{ file: "track.m4a", s: 0, e: 10 }] }));
+  put("assets/refs/music/ref.m4a");
+  put("edit/music-cues.json", JSON.stringify({ cues: [{ file: "../assets/music/cue-1.m4a", from_s: 0, to_s: 60 }] }));
+  put("own/music/own.m4a");
+  put("own/sfx/whoosh.wav");
+  it("skips reference, refs, inspiration and auditions folders", () => {
+    const la = findLongAudio(root);
+    expect(la.musicDirs.map((d) => path.relative(root, d)).sort()).toEqual(["assets/music", "own/music"]);
+    expect(la.cueSheets.map((d) => path.relative(root, d))).toEqual(["edit/music-cues.json"]);
+  });
+  it("uses only --music-dir when it is given (and only --sfx-dir for sound effects)", () => {
+    const la = findLongAudio(root, [], path.join(root, "own", "music"), null);
+    expect(la.musicDirs.map((d) => path.relative(root, d))).toEqual(["own/music"]);
+    expect(la.cueSheets).toEqual([]);
+    expect(la.sfxDirs.map((d) => path.relative(root, d))).toEqual(["own/sfx"]);
   });
 });

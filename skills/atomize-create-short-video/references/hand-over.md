@@ -18,7 +18,7 @@ And once: `credits.md`, and the shorts page `SH/review/shorts.html` (linked from
 `final` writes the scaffold; you fill it from the clip's card and words; `mk post SH --lint` checks it.
 
 - **Only what the speaker says in the clip.** Numbers as said; nothing from the long video the clip does not contain; the workspace's never-say rules hold.
-- **YouTube Shorts:** a title of at most 100 characters (aim for about 60): the hook in the speaker's words. A description of two or three plain lines, then the hashtags.
+- **YouTube Shorts:** a title of at most 100 characters (aim for about 60): the short's headline (the hook title, or close to it: standing on its own, for the niche, every number said in the clip). A description of two or three plain lines, then the hashtags.
 - **Instagram Reels:** the hook as the first line (it shows before "more"), the payoff in one or two lines, 3 to 5 hashtags.
 - **TikTok:** one short line with the hook (aim under 150 characters), 3 to 5 hashtags.
 - **LinkedIn:** a first line that stops the scroll, the point in short lines, one question or ask at the end. The link to the full video goes in the first comment, never in the post.

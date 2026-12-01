@@ -121,6 +121,27 @@ export function payoffSpans(words: { w: string; from: number; to: number }[], ph
 
 // ---------------------------------------------------------------- proposal
 
+/** The hook's accent lights at most this share of the title (a word or two, never the whole line). */
+export const HOOK_ACCENT_SHARE = 0.6;
+
+/**
+ * Names in a hook title the clip never says: capitalised words past the first (and acronyms) that are neither
+ * said nor audience words. Plain words are the title's own. Pure: tested.
+ */
+export function unsaidNames(title: string, said: Set<string>, audience: Set<string> = new Set()): string[] {
+  const raw = title.split(/\s+/).filter(Boolean);
+  const out: string[] = [];
+  raw.forEach((w, i) => {
+    const t = norm(w);
+    const core = w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
+    if (!core || said.has(t) || audience.has(t) || FUNCTION_WORDS.has(t)) return;
+    const acronym = /^[A-Z]{2,}s?$/.test(core);
+    const named = i > 0 && /^[A-Z][a-z]/.test(core) && !/[:.!?]$/.test(raw[i - 1]);
+    if (acronym || named) out.push(core);
+  });
+  return out;
+}
+
 /** Index of the last word of the sentence holding word i. */
 function sentenceEnd(words: { w: string }[], i: number): number {
   let k = i;
@@ -162,14 +183,30 @@ export function badNews(text: string): boolean {
 }
 
 /**
- * The tone a proposal gives a phrase: good only for a payoff said in a sentence with no bad news in it. A
- * graphic's label (`label`) said in a bad-news sentence ("only 2 in 10 calls") takes the loss colour when the
- * look has one; a caption key word stays plain.
+ * The tone a proposal gives a phrase, a guess the main session checks: good only for a payoff said in a sentence
+ * with no bad news in it and no negation right before it ("not set up to win" is never good). A graphic's label
+ * (`label`) takes the loss colour (when the look has one) only when the label itself is bad news ("only 2 in 10
+ * calls") or is negated where it is said, never for another word of its sentence; a caption key word stays plain.
  */
-export function proposeTone(phrase: string, sentence: string, payoff: boolean, hasBad: boolean, label = false): Highlight["tone"] {
+export function proposeTone(phrase: string, sentence: string, payoff: boolean, hasBad: boolean, label = false, negated = false): Highlight["tone"] {
   if (isCostOrLoss(phrase)) return hasBad ? "bad" : "plain";
-  if (!payoff) return label && hasBad && badNews(sentence) ? "bad" : "plain";
+  if (negated) return label && hasBad ? "bad" : "plain";
+  if (!payoff) return label && hasBad && badNews(lead(phrase, sentence)) ? "bad" : "plain";
   return badNews(sentence) ? "plain" : "good";
+}
+
+/** A phrase with the two words said right before it in its sentence ("only 2 in 10 calls"), or the phrase alone. */
+function lead(phrase: string, sentence: string): string {
+  const ws = sentence.split(/\s+/).filter(Boolean).map((w) => ({ w }));
+  const i = findPhrase(ws, phrase, 0);
+  return i < 0 ? phrase : [...ws.slice(Math.max(0, i - 2), i).map((x) => x.w), phrase].join(" ");
+}
+
+/** Whether a negation ("not", "never", "no", "don't", ...) comes within three words before `phrase` where it is said. Pure: tested. */
+export function negatedBefore(words: { w: string }[], phrase: string, after = 0): boolean {
+  const i = findPhrase(words, phrase, after);
+  if (i < 0) return false;
+  return words.slice(Math.max(0, i - 3), i).some((w) => NEGATIVE.has(norm(w.w)) || /n't$/.test(norm(w.w)));
 }
 
 /**
@@ -240,10 +277,10 @@ export function propose(clip: Clip, s: Settings, look: Look, endWanted?: { mode:
   const highlights: Highlight[] = [];
   // karaoke captions (the default) colour only the word being spoken: no keyword highlights to propose
   const keywords = look.captions.mode === "keywords";
-  for (const p of keywords ? payoff : []) highlights.push({ words: p, tone: proposeTone(p, sentenceOf(p), true, Boolean(look.bad)) });
+  for (const p of keywords ? payoff : []) highlights.push({ words: p, tone: proposeTone(p, sentenceOf(p), true, Boolean(look.bad), false, negatedBefore(cw, p)) });
   for (const k of keywords ? key : []) {
     if (highlights.some((h) => norm(h.words) === norm(k))) continue;
-    highlights.push({ words: k, tone: proposeTone(k, sentenceOf(k), false, Boolean(look.bad)) });
+    highlights.push({ words: k, tone: proposeTone(k, sentenceOf(k), false, Boolean(look.bad), false, negatedBefore(cw, k)) });
   }
 
   // every brief moment found in the words, in order; then the run of them that fits one graphics stretch
@@ -268,7 +305,7 @@ export function propose(clip: Clip, s: Settings, look: Look, endWanted?: { mode:
     m.to = cw.slice(Math.max(i0, i1 - 2), i1 + 1).map((w) => w.w).join(" ").replace(/[.,;:!?]+$/, "");
     m.text = numberTexts(cw.slice(i0, i1 + 1));
     const isPayoff = (t: string) => payoff.some((p) => norm(p) === norm(t) || toks(t).join(" ").includes(toks(p).join(" ")));
-    m.tones = m.text.map((t) => ({ words: t, tone: proposeTone(t, sentenceAround(cw, t, i0, i1), isPayoff(t), Boolean(look.bad), true) }));
+    m.tones = m.text.map((t) => ({ words: t, tone: proposeTone(t, sentenceAround(cw, t, i0, i1), isPayoff(t), Boolean(look.bad), true, negatedBefore(cw, t, i0)) }));
     found.push({ m, i0, i1, t0, t1: cw[i1].clip_e ?? cw[i1].e, words: String(gm.words || "") });
     after = i1 + 1;
   }
@@ -292,8 +329,10 @@ export function propose(clip: Clip, s: Settings, look: Look, endWanted?: { mode:
       `Each could be a b-roll shot, a framing step, or past ${LIMITS.longShortSec} s a second graphics stretch.`
     : undefined;
   const hookText = clip.hook_title || "";
+  // the accent lights a short good part of the title, never the whole of it, and never a negated or bad phrase
   const accent = [...payoff, ...(b.key_words || []).filter((w) => !numbersIn(w).length)]
-    .find((w) => hookText.toLowerCase().includes(w.toLowerCase()) && !isCostOrLoss(w)) || "";
+    .find((w) => hookText.toLowerCase().includes(w.toLowerCase()) && !isCostOrLoss(w) && !badNews(w) && w.length <= HOOK_ACCENT_SHARE * hookText.length &&
+      !negatedBefore(hookText.split(/\s+/).map((x) => ({ w: x })), w)) || "";
   const mode = endWanted?.mode ?? endMode(s);
   return {
     id: clip.id,
@@ -310,6 +349,28 @@ export function propose(clip: Clip, s: Settings, look: Look, endWanted?: { mode:
     ...(s.maker?.motion === "playful" ? { motion: "playful" as const } : {}),
     ...(notes ? { notes } : {}),
   };
+}
+
+/**
+ * What a kept plan gets wrong after a stage 1 change (the clip's hash moved): every anchor (a moment's from, to,
+ * builds, framing_at) no longer said word for word, and the first moment when it no longer opens on the same
+ * phrase the new proposal would (a setup line added in front moves it). Empty when the plan still fits. Pure: tested.
+ */
+export function stalePlan(plan: Plan, words: { w: string }[], proposal: Plan): string[] {
+  const out: string[] = [];
+  const gone = (p: string | undefined) => Boolean(p && findPhrase(words, p, 0) < 0);
+  for (const m of plan.moments) {
+    for (const [k, v] of [["from", m.from], ["to", m.to], ...(m.builds || []).map((b) => ["build", b])] as [string, string][]) {
+      if (gone(v)) out.push(`${m.id}.${k} "${v}" is no longer said`);
+    }
+  }
+  for (const f of plan.framing_at || []) if (gone(f)) out.push(`framing_at "${f}" is no longer said`);
+  const a = plan.moments[0], b = proposal.moments[0];
+  if (a && b && norm(a.from) !== norm(b.from)) {
+    const ia = findPhrase(words, a.from, 0), ib = findPhrase(words, b.from, 0);
+    if (ia < 0 || ib < 0 || ia !== ib) out.push(`the first moment opens on "${a.from}"; the new words' proposal opens it on "${b.from}" (re-anchor it so the move lands after the hook line)`);
+  }
+  return out;
 }
 
 /**
@@ -363,6 +424,8 @@ export type DeriveInput = {
   endWanted?: { mode: EndMode; from: string } | null;
   /** The source footage for the final's picture (one encode from source), or null to render from the cut. */
   source?: { src: string; start: number; w: number; h: number } | null;
+  /** The cut's picture holds (a join's dissolve, a clear frame over black), drawn by the runtime over the speaker. */
+  holds?: ShortData["holds"];
   /** A media file's size and length (seconds), or null when it cannot be read: for the b-roll framing and its length checks. */
   mediaInfo?: (file: string) => { w: number; h: number; duration: number } | null;
   /**
@@ -675,9 +738,13 @@ export function derive(inp: DeriveInput): Derived {
   const hookText = plan.hook.text.trim();
   if (!hookText) err("hook: no text");
   if (hookText.length > s.hook.max_chars) err(`hook: ${hookText.length} characters (max ${s.hook.max_chars})`);
+  // the hook title is the short's own headline: any plain words, the workspace's audience words, but every
+  // number and every name in it said in the clip
   const clipToks = new Set(words.map((w) => norm(fixToken(w.w, s.fixes))).concat(words.map((w) => norm(w.w))));
-  const stray = toks(hookText).filter((t) => !clipToks.has(t) && !/^\d/.test(t));
-  if (stray.length) warn(`hook: words the clip never says: ${stray.join(", ")} (the hook title is the speaker's own words)`);
+  const audience = new Set((s.hook.audience_words || []).flatMap((a) => toks(a)));
+  const names = unsaidNames(hookText, clipToks, audience);
+  if (names.length) warn(`hook: names the clip never says: ${names.join(", ")} (the title may use plain words and the audience words in the settings, hook.audience_words; every name, number and claim comes from the clip)`);
+  if (plan.hook.accent && plan.hook.accent.trim().length > HOOK_ACCENT_SHARE * hookText.length) warn(`hook: the accent "${plan.hook.accent}" lights most of the title: light only the good part (a word or two)`);
   for (const n of unsaidNumbers(hookText, said)) err(`hook: the number ${n} is never said in the clip`, "numbers");
   const hookLines = titleLines(hookText, look.hook.size, SAFE.w - (look.hook.plate ? 56 : 0), look.hook.weight);
   if (hookLines.some((l) => wrapLines(l, look.hook.size, SAFE.w - (look.hook.plate ? 56 : 0), look.hook.weight).length > 1)) {
@@ -1096,6 +1163,7 @@ export function derive(inp: DeriveInput): Derived {
       src: inp.source.src, w: inp.source.w, h: inp.source.h,
       spans: inp.cut.spans.map((x) => ({ out: x.out, frames: x.b - x.a, at: Math.max(0, (x.a + x.shift) / fps - inp.source!.start) })),
     } : null,
+    holds: (inp.holds || []).filter((h) => h.from < duration),
     words: words.map((w) => ({ w: fixToken(w.w, s.fixes), from: w.from, to: w.to })),
   };
   return { data, problems: P };
@@ -1117,6 +1185,8 @@ export const planPath = (mk: string, id: string) => path.join(mk, id, "plan.json
  * like a style value, a file name, SVG geometry (`d=`, `viewBox=`, `points=`, `transform=` and the like) or a
  * piece of code. A heuristic for a warning; the plan's `text` list is what the check trusts.
  */
+/** Props and style keys whose string never renders as text. */
+const CODE_KEYS = "filter|backdropFilter|WebkitBackdropFilter|clipPath|WebkitClipPath|mask|maskImage|WebkitMaskImage|transform|transformOrigin|background|backgroundImage|boxShadow|textShadow|fontFamily|fontVariantNumeric|fontFeatureSettings|gridTemplateColumns|gridTemplateRows|gridArea|transition|animation|mixBlendMode|src|href|xlinkHref|name|icon|file|className|id|key|fill|stroke";
 const SVG_ATTRS = "d|viewBox|points|transform|path|x|y|x1|x2|y1|y2|cx|cy|r|rx|ry|dx|dy|width|height|offset|strokeDasharray|stroke-dasharray|strokeDashoffset|pathLength|gradientTransform|preserveAspectRatio";
 
 export function numbersInSource(src: string): { text: string; values: number[] }[] {
@@ -1124,17 +1194,24 @@ export function numbersInSource(src: string): { text: string; values: number[] }
   const strip = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
     // SVG geometry attributes, as a plain string or a string or template in braces
     .replace(new RegExp(`\\b(?:${SVG_ATTRS})\\s*=\\s*(["'])[\\s\\S]*?\\1`, "g"), "")
-    .replace(new RegExp(`\\b(?:${SVG_ATTRS})\\s*=\\s*\\{\\s*(["'\`])[\\s\\S]*?\\1\\s*\\}`, "g"), "");
+    .replace(new RegExp(`\\b(?:${SVG_ATTRS})\\s*=\\s*\\{\\s*(["'\`])[\\s\\S]*?\\1\\s*\\}`, "g"), "")
+    // strings that never render as text: style values (filters, clip paths, masks, transforms, backgrounds),
+    // file and icon names (src, href, name, icon, file props) and the arguments of asset and icon helpers
+    .replace(new RegExp(`\\b(?:${CODE_KEYS})\\s*[:=]\\s*\\{?\\s*(["'\`])(?:\\\\.|(?!\\1)[^\\n])*?\\1`, "g"), "")
+    .replace(/\b(?:staticFile|styleAsset|require|import|[A-Z][A-Z0-9_]*|[a-z]*(?:[Ii]con|[Ff]ile|[Aa]sset|[Ss]rc|[Uu]rl))\(\s*(["'`])(?:\\.|(?!\1)[^\n])*?\1/g, "");
   const lits = [...strip.matchAll(/(["'`])((?:\\.|(?!\1).)*?)\1/g)].map((m) => m[2]);
   // JSX text: between a tag's ">" (not an arrow "=>" or a comparison) and the next "<"
   const jsx = [...strip.matchAll(/(?<![=\-\s])>([^<>{}]*\d[^<>{}]*)</g)].map((m) => m[1]);
-  const styleLike = /px|deg|rgba?\(|hsla?\(|#[0-9a-f]{3,8}\b|translate|scale\(|rotate|cubic|calc\(|^\s*-?\d+(\.\d+)?%?\s*$|^\s*(-?\d+(\.\d+)?%?\s+)+-?\d+(\.\d+)?%?\s*$|\.(png|jpe?g|svg|webp|mp4|webm|mov|wav|mp3|json)$|^\.{0,2}\/|\$\{/i;
+  const styleLike = /px|deg|rgba?\(|hsla?\(|#[0-9a-f]{3,8}\b|translate|scale\(|rotate|cubic|calc\(|\b(?:brightness|invert|saturate|contrast|grayscale|sepia|hue-rotate|drop-shadow|blur|opacity|polygon|inset|circle|ellipse|path|(?:linear|radial|conic)-gradient|url|var|matrix|perspective|skew|steps|minmax|repeat)\(|^\s*-?\d+(\.\d+)?%?\s*$|^\s*(-?\d+(\.\d+)?%?\s+)+-?\d+(\.\d+)?%?\s*$|\.(png|jpe?g|svg|webp|mp4|webm|mov|wav|mp3|json)$|^\.{0,2}\/|\$\{/i;
   // SVG path data or a point list: commands and numbers only ("M16 98 C16 70 ...", "0,0 10,20")
   const pathLike = /^\s*[MmLlHhVvCcSsQqTtAaZz]\s*-?\d[\sMmLlHhVvCcSsQqTtAaZz\d.,-]*$|^\s*-?\d+(\.\d+)?\s*,\s*-?\d[\d.,\s-]*$/;
   // a fragment of code caught between two quotes in different places
   const codeLike = /[;{}=]|\breturn\b|=>|\n|\(\s*$|^\s*\)/;
+  // an id or a file name: letters then digits ("profile2-user", "h264", "item-3")
+  const idLike = /^\s*[A-Za-z][\w]*(?:[-_][\w]+)*\s*$/;
   for (const t of [...lits, ...jsx]) {
     if (!/\d/.test(t) || styleLike.test(t) || codeLike.test(t)) continue;
+    if (idLike.test(t) && /[A-Za-z][-_]?\d/.test(t) && !/\s/.test(t.trim())) continue;
     if (pathLike.test(t)) continue;
     const values = numbersIn(t);
     if (values.length) out.push({ text: t.trim(), values });

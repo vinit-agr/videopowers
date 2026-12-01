@@ -10,7 +10,8 @@
  *   hook:     { plate: boolean, size, settleAfterSec, settleScale, holdSec }
  *   endCard:  { mode: "card"|"plain" }   how the call to action is drawn (never a dim layer over the speaker)
  *   highlight:{ good, bad, policy: "key-payoff"|"payoff" }   bad: the colour for a cost or loss (else plain ink)
- *   backdrop: "plain"|"grid", gridCell
+ *   backdrop: "plain"|"grid"|{ css }, gridCell   { css }: a CSS background (a gradient) the runtime draws over the
+ *             whole stage, edge to edge; TOKENS.stage stays the flat fallback (the checks' and the end fade's colour)
  *   layoutChange: "cut"|"crossfade"   a layout change is a clean cut (default) or a short crossfade
  */
 import { CAPTIONS, HOOK } from "./defaults";
@@ -58,6 +59,8 @@ export type Look = {
   hook: { family: string; weight: number; size: number; plate: boolean; settleAfterSec: number; settleScale: number; holdSec: number };
   endCard: { mode: "card" | "plain" };
   backdrop: "plain" | "grid";
+  /** A CSS background drawn over the whole stage (SHORTS.backdrop { css }), or null: the flat stage colour. */
+  backdropCss: string | null;
   gridCell: number;
   /** A layout change: a clean cut, or a short crossfade (LAYOUT.crossfadeSec). Never an animated resize. */
   layoutChange: "cut" | "crossfade";
@@ -111,6 +114,7 @@ export function resolveLook(tokens: BaseTokensLike, shorts: AnyRec | undefined |
     },
     endCard: { mode: s.endCard?.mode === "plain" ? "plain" : "card" },
     backdrop: s.backdrop === "grid" ? "grid" : "plain",
+    backdropCss: s.backdrop && typeof s.backdrop === "object" && typeof s.backdrop.css === "string" && s.backdrop.css.trim() ? s.backdrop.css.trim() : null,
     gridCell: num(s.gridCell, 72),
     layoutChange: s.layoutChange === "crossfade" ? "crossfade" : "cut",
   };

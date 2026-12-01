@@ -32,11 +32,14 @@ export const SHORTS = {
 };
 ```
 
-  `captions.font` is `display` or `body` (from `TOKENS.fonts`); `edge` is `shadow`, `plate` or `none`. `captions.mode` is `karaoke` (the default: text in `color`, white when unset, and the word being spoken in `active`, else `highlight.good`, else `TOKENS.highlight`) or `keywords` (no karaoke; only the plan's highlights coloured). `layoutChange` is `cut` (the default) or `crossfade` (0.2 s, whole frames); the speaker never moves between layouts either way. `highlight.good` defaults to `TOKENS.highlight`; with no `bad`, a cost or loss is plain. `policy: "payoff"` limits highlights to payoff words. `endCard.mode` is `card` (a plate behind the call to action) or `plain`. `backdrop` is `plain` or `grid` (lines in the panel colour).
-- Any other export (a palette, rules) reaches graphics as `STYLE`.
+  `captions.font` is `display` or `body` (from `TOKENS.fonts`); `edge` is `shadow`, `plate` or `none`. `captions.mode` is `karaoke` (the default: text in `color`, white when unset, and the word being spoken in `active`, else `highlight.good`, else `TOKENS.highlight`) or `keywords` (no karaoke; only the plan's highlights coloured). `layoutChange` is `cut` (the default) or `crossfade` (0.2 s, whole frames); the speaker never moves between layouts either way. `highlight.good` defaults to `TOKENS.highlight`; with no `bad`, a cost or loss is plain. `policy: "payoff"` limits highlights to payoff words. `endCard.mode` is `card` (a plate behind the call to action) or `plain`. `backdrop` is `plain`, `grid` (lines in the panel colour) or `{ css: "<a CSS background>" }` (a gradient or a bloom), which the runtime draws over the whole stage, edge to edge (the stack's stage area x 0 to 1080, y 0 to 1020 included), never as a box inside it. `TOKENS.stage` stays a flat hex: the colour the checks render the graphics on (a backdrop is left out of the balance and object-size checks) and the end fade's colour.
+- Any other export of `tokens.ts` (a palette, rules, a helper function) reaches graphics as `STYLE`.
+- `parts.tsx` (optional): shared components for graphics (a card, a bubble, a chip with the look's surfaces). Builders import them from the studio's `src/style-parts` (`import { Card } from "../../style-parts"`), so every short draws them the same. An exported `Backdrop` component (`{width, height, frame}`) is drawn by the runtime over the whole stage instead of `SHORTS.backdrop`. It imports only React, Remotion and the package's own files.
 - `fonts.ts` exporting `loadFonts()` (for example with `@remotion/google-fonts`, which the studio has) is called once.
-- `assets/` is copied to the studio's `public/style/` (logos the speaker names, textures).
+- `assets/` is copied to the studio's `public/style/` (logos the speaker names, textures). Icons ship as files there, in `assets/icons/` (one-colour SVGs, named for what they show): graphics draw them with `<Icon name="calendar" size={88} color={look.ink} />` and reach any other file with `styleAsset("textures/grain.png")`. The studio has no icon package of its own.
 - `design-system.md`: its rules and bans hold for every graphic; builders read it.
+
+**Preview a package before any clip is approved:** `mk look <package>` (`--out <dir>`) renders a hook frame, a stack frame and a swatch board (its colours, type sizes and icons) with the studio's own runtime into one sheet, without footage. Show it to the user with a new or changed look.
 
 With no style package: a plain neutral look (dark stage, white type, one highlight colour, system sans).
 
@@ -54,12 +57,15 @@ The finder's settings file, with the maker's keys. Keys starting with `_` are co
 | `maker.structure` | `stack` | what `mk plan` proposes: `stack` or `classic` (`layouts.md`). With the stack, `mk plan` proposes the classic structure for a short whose face cannot be framed in the bottom window and prints why; `apply` warns when another plan is classic |
 | `maker.reward` | `graphics` | the stack's reward in the proposal: `graphics` (on the stage) or `speaker` (one move back) |
 | `maker.motion` | `playful` | the graphics' motion in the proposal: `playful` or `calm` |
+| `maker.join` | `dissolve:4` | the picture at every join: `dissolve:N` (N frames, the outgoing frame held under the incoming span so no word moves; a hard cut during the stack's move and over black frames) or `cut` (`sound.md`, Joins) |
+| `maker.join_fade_s` | 0.05 | the sound's fade where a join's edge is quiet (a word right at the cut gets 12 ms) |
 | `captions.max_words` | 4 | words per caption page (at most 4) |
 | `captions.max_chars` | 26 | characters per caption page |
 | `captions.break_gap` | 0.35 | a pause this long starts a new page |
 | `captions.case` | `as-said` | `sentence`: capitalise the first word of every sentence and every piece |
 | `hook.max_chars` | 40 | the hook title's limit |
 | `hook.hold` | 3.2 | seconds the hook stays; -1 until the first graphic or the call to action |
+| `hook.audience_words` | none | words for the people the shorts are for (their niche, role or place) that a hook title may use although the clip never says them (`plan-format.md`, The hook title); every number, name and claim still comes from the clip. The finder reads the same key |
 | `audio.lufs` | -14 | integrated loudness |
 | `audio.true_peak` | -1 | the true peak ceiling (never above -1) |
 | `end.mode` | the shorts notes' ending, else `note` | the ending: `loop` (back to the first frame, nothing added), `thumbnail` (an end card: a cut to the split layout, the speaker in the card, and the long video's real thumbnail rises above it with one line), `cta` (one line, and a second, in the top zone over the full-screen speaker), or `note` (the default; no card: a very small quiet line with a down arrow at the bottom right of the graphics stage for the last 4 s, `layouts.md`). `card` means `thumbnail`, `pill` means `cta` |

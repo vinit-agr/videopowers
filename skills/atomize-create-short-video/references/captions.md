@@ -30,8 +30,8 @@ Captions never move. One position for the whole short, the same in every layout:
 ## The hook title
 
 - On screen from the first frame, so it is in the first second and in the thumbnail frame.
-- One idea in the speaker's own words from the clip, at most `hook.max_chars` (40) characters, one or two lines. A number in it must be said in the clip.
-- One accent word may take the good colour (`hook.accent`), never a cost or a loss.
+- The short's own headline: one idea that stands on its own, written for the niche (the workspace's `hook.audience_words` allowed), at most `hook.max_chars` (40) characters, one or two lines. Every number and name in it is said in the clip (`plan-format.md`, The hook title).
+- A word or two may take the good colour (`hook.accent`): only the good part, never the whole title, never a cost or a loss.
 - It leaves before the first graphic reaches the top zone and before a call to action, after `hook.hold` seconds (3.2 by default; `-1` keeps it until the first graphic). The style may let it settle smaller after a few seconds (`SHORTS.hook.settleAfterSec`).
 
 ## Captions file

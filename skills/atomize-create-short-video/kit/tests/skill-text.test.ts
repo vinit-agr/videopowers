@@ -57,7 +57,7 @@ describe("SKILL.md", () => {
     const docs = all.filter((f) => f.endsWith(".md")).map(read).join("\n");
     const used = new Set([...docs.matchAll(/`mk ([a-z]+)/g), ...docs.matchAll(/ mk ([a-z]+) SH/g)].map((m) => m[1]));
     expect(used.size).toBeGreaterThan(8);
-    for (const c of used) expect(cli.includes(`case "${c}"`) || c === "start", `mk ${c}`).toBe(true);
+    for (const c of used) expect(cli.includes(`case "${c}"`) || cli.includes(`cmd === "${c}"`), `mk ${c}`).toBe(true);
   });
 });
 

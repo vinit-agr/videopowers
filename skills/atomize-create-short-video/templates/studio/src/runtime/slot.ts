@@ -62,6 +62,11 @@ export type GraphicProps = {
   countUp: (value: number, keyOrFrame: string | number, decimals?: number, sec?: number) => string;
   /** The clip's words with local frames, for anything else timed on speech. */
   words: WordT[];
+  /**
+   * The local frame of each word of a spoken phrase (from its first word on), for kinetic text (<Words at=...>);
+   * [] when the phrase is never said.
+   */
+  wordFrames: (phrase: string) => number[];
   /** This moment's place in its graphics stretch, for carry-over from the moment before. */
   stretch: Stretch;
   /**
@@ -76,7 +81,9 @@ export type Graphic = React.FC<GraphicProps>;
 /** One component per moment id, plus an optional `stage` drawn under every moment of a graphics stretch. */
 export type Graphics = Record<string, Graphic>;
 
-export { calm, countTo, easeOut, idle, morph, morphRect, soft, stagger } from "./motion";
+export { backOut, calm, caret, cascade, countTo, easeOut, idle, morph, morphRect, pop, progress, pulse, rise, soft, spreadFrames, stagger, stepBack, sweep, typed, wordRise } from "./motion";
+
+export { Cascade, Icon, Pop, Pulse, Rise, StepBack, styleAsset, Sweep, Typewriter, Words } from "./kinetic";
 
 export { phraseFrame } from "./phrase";
 

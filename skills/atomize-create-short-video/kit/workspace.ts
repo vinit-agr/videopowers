@@ -4,7 +4,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { END, SOUND } from "../templates/studio/src/runtime/defaults";
+import { END, JOINS, SOUND } from "../templates/studio/src/runtime/defaults";
 import { readJson } from "./util";
 
 export const KEYS: Record<string, string> = {
@@ -69,10 +69,20 @@ export type Settings = {
    * structure "stack" (the default) or "classic", reward "graphics" or "speaker" (stack only), motion "playful"
    * (the default) or "calm". `mk plan` proposes the classic structure for a short the stack cannot frame.
    */
-  maker: { stills_stop: boolean; max_pause_s: number; keep_pause_s: number; fix_rounds: number; framing_step: number; structure: string; reward: string; motion: string };
+  maker: {
+    stills_stop: boolean; max_pause_s: number; keep_pause_s: number; fix_rounds: number; framing_step: number; structure: string; reward: string; motion: string;
+    /** The picture at a join: "cut", or "dissolve:N" (N frames, the outgoing frame held; JOINS.dissolveFrames by default). */
+    join?: string;
+    /** The sound's fade at a quiet join edge, seconds (a word right at the cut gets JOINS.tightFadeSec). */
+    join_fade_s?: number;
+  };
   /** A number and its unit are never split: always on, so an old `keep_number_with_unit` key is read past. */
   captions: { max_words: number; max_chars: number; break_gap: number; case: string };
-  hook: { max_chars: number; hold: number };
+  /**
+   * audience_words: words for the people the shorts are for (a niche, a role, a place) that a hook title may use
+   * although the clip never says them; numbers and claims still come from the clip.
+   */
+  hook: { max_chars: number; hold: number; audience_words?: string[] };
   audio: { lufs: number; true_peak: number };
   /**
    * tail_s: seconds of the speaker's own footage after the last word (at most END.tailMaxSec, never into the next
@@ -92,9 +102,9 @@ export type Settings = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
-  maker: { stills_stop: true, max_pause_s: 0.5, keep_pause_s: 0.3, fix_rounds: 2, framing_step: 1.06, structure: "stack", reward: "graphics", motion: "playful" },
+  maker: { stills_stop: true, max_pause_s: 0.5, keep_pause_s: 0.3, fix_rounds: 2, framing_step: 1.06, structure: "stack", reward: "graphics", motion: "playful", join: `dissolve:${JOINS.dissolveFrames}`, join_fade_s: JOINS.quietFadeSec },
   captions: { max_words: 4, max_chars: 26, break_gap: 0.35, case: "as-said" },
-  hook: { max_chars: 40, hold: 3.2 },
+  hook: { max_chars: 40, hold: 3.2, audience_words: [] },
   audio: { lufs: -14, true_peak: -1 },
   end: { mode: "", line: "", sub: "", dur: 0, thumbnail: "", tail_s: END.tailSec, sound_fade_s: END.soundFadeSec, fade_s: END.fadeSec },
   sound: { music_db: SOUND.musicDb, music_lift_db: SOUND.liftDb, music_fade_in_s: SOUND.fadeInSec, sfx_db: SOUND.sfxDb, sfx_min_gap_s: SOUND.sfxMinGapSec, sfx: true },
@@ -125,6 +135,8 @@ export function loadSettings(keys: Keys): Settings {
   // the close: a tail of at most END.tailMaxSec, fades no longer than about a second
   const num = (v: unknown, d: number) => (Number.isFinite(Number(v)) ? Number(v) : d);
   s.end.tail_s = Math.max(0, Math.min(END.tailMaxSec, num(s.end.tail_s, END.tailSec)));
+  s.maker.join_fade_s = Math.max(JOINS.tightFadeSec, Math.min(0.15, num(s.maker.join_fade_s, JOINS.quietFadeSec)));
+  s.hook.audience_words = Array.isArray(s.hook.audience_words) ? s.hook.audience_words.map(String).map((w: string) => w.trim()).filter(Boolean) : [];
   s.end.sound_fade_s = Math.max(0, Math.min(1, num(s.end.sound_fade_s, END.soundFadeSec)));
   s.end.fade_s = Math.max(0, Math.min(1, num(s.end.fade_s, END.fadeSec)));
   // the mix: the music always under the speech, the sound effects soft

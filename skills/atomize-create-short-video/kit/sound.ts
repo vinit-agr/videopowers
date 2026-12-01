@@ -50,6 +50,8 @@ export type PlanSfx = { file: string; at?: string; on?: string; role?: string; o
 export type LongAudio = { musicDirs: string[]; sfxDirs: string[]; cueSheets: string[]; credits: string | null };
 
 const SKIP_DIR = /^(node_modules|renders?|out|build|dist|_?backups?|tmp|temp|cache|previews?)$/i;
+/** Folders of other people's music kept as references, never the long video's own (licensed) music. */
+export const REFERENCE_DIR = /(^|[^a-z])(references?|refs?|inspirations?|auditions?|moodboards?)([^a-z]|$)/i;
 const MUSIC_DIR = /^(music|score|cues)$/i;
 const SFX_DIR = /^(sfx|sounds?|sound[-_ ]?effects|audio)$/i;
 
@@ -63,16 +65,20 @@ const audioIn = (dir: string) => {
 
 /**
  * The long video's own music and sound-effect folders, its cue sheets and its credits file, found under its
- * folder (at most 5 levels deep; hidden folders, node_modules, renders, builds, backups and the `skip` folders
- * are left out). A music folder is named music, score or cues and holds audio files; a sound-effect folder is
- * named sfx, sounds, sound-effects or audio. A cue sheet is a JSON file whose name holds "music" or "cue" with a
- * `cues` list, or a markdown file whose name holds "cue". `musicDir`/`sfxDir` (start --music-dir, --sfx-dir) come first.
+ * folder (at most 5 levels deep; hidden folders, node_modules, renders, builds, backups, the `skip` folders and
+ * reference folders (a name with reference, refs, inspiration or auditions: other people's music, never licensed
+ * for the shorts) are left out). A music folder is named music, score or cues and holds audio files; a
+ * sound-effect folder is named sfx, sounds, sound-effects or audio. A cue sheet is a JSON file whose name holds
+ * "music" or "cue" (parseCueSheet keeps only entries with from_s and to_s), or a markdown file whose name holds
+ * "cue". `musicDir` (start --music-dir) is then the only music folder, and its cue sheets the only ones; `sfxDir`
+ * (--sfx-dir) the only sound-effect folder.
  */
 export function findLongAudio(videoFolder: string | null, skip: string[] = [], musicDir?: string | null, sfxDir?: string | null): LongAudio {
   const out: LongAudio = { musicDirs: [], sfxDirs: [], cueSheets: [], credits: null };
   if (musicDir && fs.existsSync(musicDir)) out.musicDirs.push(path.resolve(musicDir));
   if (sfxDir && fs.existsSync(sfxDir)) out.sfxDirs.push(path.resolve(sfxDir));
   if (musicDir) for (const n of safeList(musicDir)) if (/(music|cue).*\.json$|cue.*\.md$/i.test(n)) out.cueSheets.push(path.join(musicDir, n));
+  const findMusic = !musicDir, findSfx = !sfxDir;
   if (!videoFolder || !fs.existsSync(videoFolder)) return out;
   const skips = skip.map((s) => path.resolve(s));
   out.credits = ["CREDITS.md", "credits.md", "Credits.md"].map((n) => path.join(videoFolder, n)).find((f) => fs.existsSync(f)) ?? null;
@@ -89,12 +95,12 @@ export function findLongAudio(videoFolder: string | null, skip: string[] = [], m
         continue;
       }
       if (st.isDirectory()) {
-        if (n.startsWith(".") || SKIP_DIR.test(n) || skips.some((s) => p === s || p.startsWith(s + path.sep))) continue;
+        if (n.startsWith(".") || SKIP_DIR.test(n) || REFERENCE_DIR.test(n) || skips.some((s) => p === s || p.startsWith(s + path.sep))) continue;
         const audio = audioIn(p);
-        if (audio.length && MUSIC_DIR.test(n) && !out.musicDirs.includes(p)) out.musicDirs.push(p);
-        else if (audio.length && SFX_DIR.test(n) && !out.sfxDirs.includes(p)) out.sfxDirs.push(p);
+        if (findMusic && audio.length && MUSIC_DIR.test(n) && !out.musicDirs.includes(p)) out.musicDirs.push(p);
+        else if (findSfx && audio.length && SFX_DIR.test(n) && !out.sfxDirs.includes(p)) out.sfxDirs.push(p);
         walk(p, depth + 1);
-      } else if (st.size < 3e6 && (/(music|cue).*\.json$/i.test(n) || /cue.*\.md$/i.test(n)) && !out.cueSheets.includes(p)) {
+      } else if (findMusic && st.size < 3e6 && (/(music|cue).*\.json$/i.test(n) || /cue.*\.md$/i.test(n)) && !REFERENCE_DIR.test(n) && !out.cueSheets.includes(p)) {
         out.cueSheets.push(p);
       }
     }
@@ -125,9 +131,10 @@ export function timeOf(t: string): number | null {
 }
 
 /**
- * A cue sheet: which music file played where in the long video. JSON: a `cues` (or `music`) list, or a bare list,
- * of `{file|src|path, from_s|start_s|start|a, to_s|end_s|end|b, mood, credit|licence}` (times in seconds on the long
- * video's timeline; a `source` object may carry the licence). Markdown: lines naming an audio file and a time range
+ * A cue sheet: which music file played where in the long video. JSON (music-cues.json): a `cues` (or `music`)
+ * list, or a bare list, of `{file|src|path, from_s, to_s, mood, credit|licence}`, times in seconds on the long
+ * video's timeline (its words' clock); a `source` object may carry the licence. Entries without from_s and to_s
+ * are not cues of this edit (an analysis of reference tracks, say) and are left out. Markdown: lines naming an audio file and a time range
  * (`- cue-2.m4a: 1:47-3:23 warm`, or a table row), with an optional mood word after the range. Pure: tested.
  */
 export function parseCueSheet(text: string, name: string): Cue[] {
@@ -143,8 +150,8 @@ export function parseCueSheet(text: string, name: string): Cue[] {
     for (const e of list) {
       if (!e || typeof e !== "object") continue;
       const file = [e.file, e.src, e.path].find((x) => typeof x === "string" && AUDIO.test(x));
-      const from = [e.from_s, e.start_s, e.start, e.a, e.from].map(num).find((x) => x !== null);
-      const to = [e.to_s, e.end_s, e.end, e.b, e.to].map(num).find((x) => x !== null);
+      const from = num(e.from_s);
+      const to = num(e.to_s);
       if (!file || from === undefined || from === null || to === undefined || to === null || !(to > from)) continue;
       const src = e.source && typeof e.source === "object" ? e.source : {};
       const mood = typeof e.mood === "string" ? e.mood : Array.isArray(e.moods) && e.moods.length ? String(e.moods[0]?.mood ?? e.moods[0]) : "";

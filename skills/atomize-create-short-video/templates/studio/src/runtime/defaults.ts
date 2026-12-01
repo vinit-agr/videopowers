@@ -73,6 +73,12 @@ export const STACK = {
   gap: 24,
   /** The graphics stage: the safe box's width, from its top down to the gap above the speaker window. */
   panel: { x: 90, y: 260, w: 900, h: 736 },
+  /**
+   * Margin inside the stage, px: the stack's graphic box is the stage less this on every side (852x688). Smaller
+   * than the split layout's (LAYOUT.slotPad): the stage is already inside the safe box, and a phone's top half is
+   * used whole.
+   */
+  slotPad: 24,
   /** The face box keeps at least this far below the window's top, and this far above the caption band, px. */
   facePad: 40,
   /** The speaker's preferred zoom in the window, tried first so every short of a series shows the speaker at one size. */
@@ -268,8 +274,8 @@ export const LIMITS = {
    * objectBar of the other side) and a full-width backdrop (objectBackdrop of the width or more) are exempt, and so is
    * an outline or a chart (less than objectFill of its bounding box inked).
    */
-  objectMaxW: 0.45,
-  objectMaxH: 0.4,
+  objectMaxW: 0.6,
+  objectMaxH: 0.5,
   objectBar: 0.25,
   objectBackdrop: 0.9,
   objectFill: 0.5,
@@ -284,6 +290,43 @@ export const LIMITS = {
   strongInk: 100,
   /** The main element is in by this long after the panel's first frame, seconds. */
   mainInSec: 0.5,
+  /**
+   * A waiting shape (a placeholder for what is still to come) is quiet, never invisible: a literal opacity under
+   * this on a drawn shape is flagged by the "waiting shapes visible" check (warning).
+   */
+  minWaitOpacity: 0.35,
+  /** Text in a filled or bordered box (a card, a chip, a button) keeps at least this much padding, px (the "text padding" check). */
+  textPadPx: 16,
+} as const;
+
+/**
+ * Joins between pieces and tightened pauses (kit/cut.ts snapEdges, joinFades, planHolds). Levels are dB over the
+ * room's floor (a low percentile of the clip's sound): an edge is quiet under quietInDb (a cut-in) or quietOutDb
+ * (a cut-out), and still cuts through sound at loudDb or more. The fades: quietFadeSec where the edge is quiet
+ * (settings maker.join_fade_s), tightFadeSec where a word sits right at the cut. The picture: a dissolve of
+ * dissolveFrames (settings maker.join: "cut" or "dissolve:N"), the outgoing frame held under the incoming span's
+ * first frames (no word moves), never during the stack's move or over black frames; a black stretch in the footage
+ * shorter than blackHoldSec gets the nearest clear frame held over it.
+ */
+export const JOINS = {
+  backFrames: 4,
+  aheadFrames: 6,
+  outFrames: 8,
+  quietInDb: 18,
+  quietOutDb: 20,
+  loudDb: 24,
+  onsetDb: 6,
+  /** Without quiet in reach, an edge moves to the quietest frame only when that is at least this much quieter, dB. */
+  gainDb: 3,
+  /** The room's floor is never taken above this, dBFS. */
+  floorMaxDb: -55,
+  /** Levels under this are digital silence (an edit's muted gaps), never the room, dBFS. */
+  digitalSilenceDb: -80,
+  quietFadeSec: 0.05,
+  tightFadeSec: 0.012,
+  dissolveFrames: 4,
+  blackLuma: 8,
+  blackHoldSec: 1,
 } as const;
 
 /** Draft renders: scale of 1080x1920 (720x1280), so reviews see real quality. */

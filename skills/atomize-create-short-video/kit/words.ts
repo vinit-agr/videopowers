@@ -108,11 +108,17 @@ export function numbersIn(text: string): number[] {
   };
   for (const raw of text.split(/\s+/).filter(Boolean)) {
     const t = norm(raw);
+    // an id or a name with digits ("AB-12", "COVID-19", "mp4", "Q3"): not a number on its own
+    if (/^[a-z]+[-_]?\d/.test(t)) {
+      flush();
+      lastDigit = false;
+      continue;
+    }
     if (/\d/.test(t)) {
       flush();
-      for (const m of t.replace(/[$€£]/g, "").matchAll(/(\d[\d,]*(?:\.\d+)?)(k|m|bn)?(?![a-z])/gi)) {
+      for (const m of t.replace(/[$€£]/g, "").matchAll(/(\d[\d,]*(?:\.\d+)?)(k|m|bn|x)?(?![a-z\d])/gi)) {
         let v = Number(m[1].replace(/,/g, ""));
-        if (m[2]) v *= SCALES[m[2].toLowerCase()] ?? 1;
+        if (m[2] && m[2].toLowerCase() !== "x") v *= SCALES[m[2].toLowerCase()] ?? 1;
         if (Number.isFinite(v)) out.push(v);
       }
       lastDigit = true;
@@ -134,6 +140,8 @@ export function numbersIn(text: string): number[] {
         }
       }
       lastDigit = false;
+      // punctuation ends the number: "one: half of them" is 1 and 0.5, "one, two" is 1 and 2
+      if (/[,:;.!?)\]]["'”)\]]*$/.test(raw)) flush();
       continue;
     }
     if (t === "and" && inRun) continue;

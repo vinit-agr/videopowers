@@ -18,7 +18,7 @@ Write `SH/content-map.md` before looking for clips. It is what lets you see ever
 
 One complete idea a stranger can follow, 30 to 90 seconds of speech (the workspace settings may narrow this), aim about 45:
 
-- **Hook (first 3 seconds):** a claim, a number, a loss, a question or a surprise that makes the right viewer stay. The first spoken words carry it; the on-screen hook title repeats or sharpens it in the speaker's own words.
+- **Hook (first 3 seconds):** a claim, a number, a loss, a question or a surprise that makes the right viewer stay. The first spoken words carry it; the on-screen hook title is the short's own headline (Hook titles, below).
 - **Keep watching:** a list, steps, a story with a turn, or an open question that is only closed at the end.
 - **Payoff:** the line that keeps the hook's promise, before the clip ends. A clip without a payoff line is not a clip.
 
@@ -40,7 +40,20 @@ A cooking-equipment explainer might give: "Most people ruin a cast iron pan in t
 | only part of S014 | `{"sentences": "S014", "start": 101.92, "end": 104.1}` |
 
 `{"sentences": "S014", "start": 101.92}` alone means from that word to the end of S014 only: a clip of a few seconds, which the length check then fails.
+- **Edit fragments:** a sentence flagged FRAG in `sentences.md` is a sliver of a word left at a cut of the long video. Never start or end a piece on one; a piece that crosses one is split there by the kit, with its own join, and `check` says so.
+- **Re-introduce the subject.** In a video told around one person ("a nurse ... she ... her"), most later lines point to that person, and a clip that opens on them fails the stands-alone gate. Use the long video's setup line or lines (the ones that introduce the person and the scene) as piece 1, joined to the later argument, with the join's `why` saying so. The same works for a product, a place or a case the whole video keeps coming back to.
 - **When fixing the opening drops the clip under the minimum length,** extend it at the end with the idea's own next lines, or start one sentence earlier on a line that stands alone. If neither works, fail the stands-alone gate and keep the candidate as a record; never keep a known gate flaw to stay over the length.
+
+## Hook titles
+
+The line on screen from the first frame is the short's own headline, written last, after reading the clip's whole words from start to end (`python3 KIT/finder.py words SH S014 S022`).
+
+- **Stands alone:** it names the subject and makes sense to someone who never saw the long video. A phrase lifted from the clip ("Don't do it halfway") rarely does on its own.
+- **Written for the people who should tap:** where it helps, it names who it is for or their niche, with the workspace's audience words (`hook.audience_words` in the settings) even when the speaker never says them. Vary them across the set: not every title needs one, and `check` notes it when every title uses one.
+- **True to the clip:** every number and every claim in it is said in the clip; `check` fails a number the clip never says. Never promise what the clip does not pay.
+- **At most 40 characters** (`hook.max_chars`): two short lines on a phone.
+
+"Cast iron: the first-week mistake" works; "Bakes on and becomes the coating" does not stand alone.
 
 ## Candidate file
 
@@ -77,7 +90,7 @@ A cooking-equipment explainer might give: "Most people ruin a cast iron pan in t
 | Field | Holds |
 |---|---|
 | `topic` | a short label; picking uses it to vary the topics |
-| `hook_title` | at most about 40 characters, only words the clip says |
+| `hook_title` | the short's own headline, at most about 40 characters (Hook titles); every number in it said in the clip |
 | `pieces` | `{"sentences": "S012-S015"}` or `{"start": 101.2, "end": 130.5}` in seconds; `sentences` with `start` or `end` trims inside the range; `why` on every piece after the first |
 | `payoff` | the payoff line, word for word as said |
 | `why_alone` | one or two lines: why a stranger gets it; shown on the review page |
@@ -87,9 +100,10 @@ A cooking-equipment explainer might give: "Most people ruin a cast iron pan in t
 | `why_not` | why a candidate was not picked or failed your judgment; on a pass it is optional |
 | `brief` | for the maker: what it is about, the key and payoff words, and moments that could use a graphic, described in words. Never the long video's graphics, never a look |
 | `caveats` | optional: lines someone must check before the clip is made (for example "the last word is cut close"); the kit adds unheard word fixes on its own. Shown on the card and the review page |
-| `fresh_answer` | only after the fresh viewer: why the gate still holds when it passed the clip but named a problem in `concerns` |
+| `fresh_answer` | only after the fresh viewer: why the gate still holds when it passed the clip but named a problem in `concerns`; for a person the viewer could not place, who it is and where the clip introduces them (never for one in the opening) |
+| `person_word` | optional: the word that introduces the person when `check` does not know it ("the plumber" gives `plumber`); it must be said before the first he or she |
 
-**The brief's numbers.** `hook_title`, `key_words`, `payoff_words` and a moment's `words` are the speaker's words: every number in them, as digits or words, must be said in the clip. `about` and a moment's `idea` are your description: there the kit checks only digits, so plain prose such as "two bars side by side" or "a few hundred" is fine, and any count the speaker gives is written as a digit so it is checked ("costs 15 dollars", never "costs fifteen dollars"). Never copy the script's directions for what to show (its on-screen lines) into `graphic_moments`: describe a new moment in your own words.
+**The brief's numbers.** `key_words`, `payoff_words` and a moment's `words` are the speaker's words, and `hook_title` is a headline whose numbers are claims: every number in them, as digits or words, must be said in the clip. `about` and a moment's `idea` are your description: there the kit checks only digits, so plain prose such as "two bars side by side" or "a few hundred" is fine, and any count the speaker gives is written as a digit so it is checked ("costs 15 dollars", never "costs fifteen dollars"). Never copy the script's directions for what to show (its on-screen lines) into `graphic_moments`: describe a new moment in your own words.
 
 ## How many
 

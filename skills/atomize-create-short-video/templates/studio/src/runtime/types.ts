@@ -127,5 +127,12 @@ export type ShortData = {
    * path and, per span of the short, where it starts in the footage (seconds, lip-sync shift included).
    */
   source?: { src: string; w: number; h: number; spans: { out: number; frames: number; at: number }[] } | null;
+  /**
+   * Picture holds from the cut, drawn over the speaker in every render (drafts and the final from source): a
+   * still of the cut (`src`, public path) shown over [from, to). A join's dissolve (`fade`) fades the outgoing
+   * frame out over the incoming span's first frames (never during the stack's move); a hold over a short black
+   * stretch in the footage stays opaque.
+   */
+  holds?: { from: number; to: number; src: string; fade: boolean }[];
   words: WordT[];
 };

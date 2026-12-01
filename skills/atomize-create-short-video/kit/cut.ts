@@ -1,15 +1,18 @@
 /**
  * The cut: a clip's pieces taken frame-exact from the clean footage (or the long video), pauses over
- * max_pause_s tightened, the lip-sync shifts applied to the picture, short audio fades at every join, and the
- * speech normalised to the loudness target.
+ * max_pause_s tightened, the lip-sync shifts applied to the picture, every join's edges moved onto the measured
+ * quiet near the word edge (snapEdges), a fade at every join (longer where the edge is quiet, short where a word
+ * sits right at the cut), and the speech normalised to the loudness target. Picture holds (a join's short
+ * dissolve, a clear frame over a short black stretch) are planned here and drawn by the runtime, so the draft
+ * and the final (from the source) show the same.
  *
- * buildCutList() is pure (tested); cutClip() runs ffmpeg.
+ * buildCutList(), snapEdges(), joinFades() and planHolds() are pure (tested); cutClip() runs ffmpeg.
  */
 import fs from "node:fs";
 import path from "node:path";
 import type { Clip, SyncShift } from "./finder";
 import { encoderName, h264, normalizeLoudness, probe } from "./media";
-import { END } from "../templates/studio/src/runtime/defaults";
+import { END, JOINS } from "../templates/studio/src/runtime/defaults";
 import { must, round } from "./util";
 
 export type CutSpan = {
@@ -33,6 +36,13 @@ export type CutSpan = {
 export type CutEnd = { word: number; frames: number; wanted: number; by: TailLimit; next: number | null };
 
 export type CutList = { fps: number; spans: CutSpan[]; frames: number; joins: number[]; syncApplied: SyncShift[]; end?: CutEnd };
+
+/**
+ * One join edge after snapping (frames on the long video's timeline): the side (`in`: where the span after the
+ * join starts, `out`: where the span before it ends), the frame before and after, the level there (dBFS), and
+ * `loud` when the edge still cuts through sound (no quiet in reach: the source has none there).
+ */
+export type EdgeReport = { join: number; side: "in" | "out"; from: number; to: number; dbFrom: number; dbTo: number; loud: boolean };
 
 /** `tail`: the timeline time (seconds) the last piece runs to (endTail), when it is past the piece's own cut-out. */
 export type CutOptions = { maxPause: number; keepPause: number; applySync: boolean; tail?: Tail | null };
@@ -215,12 +225,193 @@ export function audioRuns(list: CutList): { a: number; b: number; out: number; j
   return runs;
 }
 
+/** The loudest level (dBFS) in [t0, t1) seconds of the levels; -120 outside them. */
+export function levelIn(lv: Levels, t0: number, t1: number): number {
+  const a = Math.max(0, Math.floor((t0 - lv.t0) / lv.step + 1e-6));
+  const b = Math.max(a + 1, Math.ceil((t1 - lv.t0) / lv.step - 1e-6));
+  let m = -120;
+  for (let i = a; i < b && i < lv.db.length; i++) m = Math.max(m, lv.db[i]);
+  return m;
+}
+
+/**
+ * The room's floor: a low percentile of the levels (dBFS) above digital silence, so a few silent samples or an edit's muted gaps do not set it; never above
+ * JOINS.floorMaxDb (a stretch with no pause in it says nothing about the room).
+ */
+export function roomFloor(lv: Levels): number {
+  // digital silence (an edit's gaps, a muted stretch) is not the room: leave it out
+  const s = lv.db.filter((d) => d > JOINS.digitalSilenceDb).sort((x, y) => x - y);
+  return Math.min(JOINS.floorMaxDb, s.length ? s[Math.floor(s.length * 0.02)] : -70);
+}
+
+/**
+ * Moves every join's edges onto the measured quiet near the word edge, never onto the words' times alone
+ * (aligners often put a word's start or end 0.1 to 0.15 s off). An out-edge (the end of the span before a join)
+ * runs on through the word's decay until the sound is quiet, up to JOINS.outFrames, never into
+ * a new onset; an in-edge (the start of the span after it) starts in silence: back up to JOINS.backFrames to the
+ * nearest quiet frame, else (starting on the tail of a neighbouring sound) forward up to JOINS.aheadFrames to the
+ * quiet before its first word. Without quiet in reach the quietest frame in reach is taken and the edge is
+ * reported `loud`. `words` are the long video's words (timeline seconds), the clip's when the file is missing.
+ * Spans of one pause never overlap. Pure: tested.
+ */
+export function snapEdges(list: CutList, lv: Levels, words: { s: number; e: number }[]): { list: CutList; edges: EdgeReport[] } {
+  const fps = list.fps;
+  const spans = list.spans.map((s) => ({ ...s }));
+  const floor = roomFloor(lv);
+  const lvl = (f: number) => levelIn(lv, f / fps - 0.02, f / fps + 0.01);
+  const quietIn = floor + JOINS.quietInDb, quietOut = floor + JOINS.quietOutDb, loudDb = floor + JOINS.loudDb;
+  const edges: EdgeReport[] = [];
+  const isJoin = (i: number) => i > 0 && (spans[i].before === "piece" || spans[i].before === "pause");
+  const wordStartAfter = (t: number) => words.filter((w) => w.s >= t - 0.02).reduce((m, w) => Math.min(m, w.s), Infinity);
+  for (let i = 1; i < spans.length; i++) {
+    if (!isJoin(i)) continue;
+    // the out-edge of the span before the join (the last span of the run before it)
+    const p = spans[i - 1];
+    const b0 = p.b;
+    // the sound, not the words' times, bounds the run-on: aligners often end a word early (a new onset stops it)
+    const outLimit = Math.min(b0 + JOINS.outFrames, spans[i].before === "pause" ? spans[i].a : Infinity);
+    let best = b0, bestDb = lvl(b0);
+    if (bestDb >= quietOut) {
+      for (let f = b0 + 1; f <= outLimit; f++) {
+        const d = lvl(f);
+        if (d > lvl(f - 1) + JOINS.onsetDb) break; // a new sound starts: stop before it
+        if (d < bestDb) { best = f; bestDb = d; }
+        if (d < quietOut) break;
+      }
+    }
+    // without quiet in reach, move only for a real gain (a few dB): else the cut stays where the words put it
+    if (bestDb >= quietOut && lvl(b0) - bestDb < JOINS.gainDb) { best = b0; bestDb = lvl(b0); }
+    if (best !== b0) edges.push({ join: i, side: "out", from: b0, to: best, dbFrom: Math.round(lvl(b0)), dbTo: Math.round(bestDb), loud: bestDb >= loudDb });
+    else if (bestDb >= loudDb) edges.push({ join: i, side: "out", from: b0, to: b0, dbFrom: Math.round(bestDb), dbTo: Math.round(bestDb), loud: true });
+    p.b = best;
+    // the in-edge of the span after it: start in silence
+    const s = spans[i];
+    const a0 = s.a;
+    // the sound, not the words' times, bounds the back-up: aligners often start a word late (a rising level going
+    // back means the word before, which stops it)
+    const backLimit = Math.max(a0 - JOINS.backFrames, s.before === "pause" ? p.b : -Infinity);
+    let a = a0, aDb = lvl(a0);
+    if (aDb >= quietIn) {
+      let found = false;
+      for (let f = a0 - 1; f >= backLimit; f--) {
+        const d = lvl(f);
+        if (d > lvl(f + 1) + JOINS.onsetDb) break; // the word before: stop
+        if (d < quietIn) { a = f; aDb = d; found = true; break; }
+        if (d < aDb) { a = f; aDb = d; }
+      }
+      // on the tail of a neighbouring sound: forward to the quiet before the first word
+      if (!found) {
+        const first = wordStartAfter(a0 / fps + 0.02);
+        const aheadLimit = Math.min(a0 + JOINS.aheadFrames, Math.floor((first - 0.02) * fps));
+        for (let f = a0 + 1; f <= aheadLimit; f++) {
+          const d = lvl(f);
+          if (d < aDb) { a = f; aDb = d; }
+          if (d < quietIn) break;
+        }
+      }
+    }
+    if (aDb >= quietIn && lvl(a0) - aDb < JOINS.gainDb) { a = a0; aDb = lvl(a0); }
+    if (a !== a0) edges.push({ join: i, side: "in", from: a0, to: a, dbFrom: Math.round(lvl(a0)), dbTo: Math.round(aDb), loud: aDb >= loudDb });
+    else if (aDb >= loudDb) edges.push({ join: i, side: "in", from: a0, to: a0, dbFrom: Math.round(aDb), dbTo: Math.round(aDb), loud: true });
+    // never over the source the span before already plays (a pause's two sides, or pieces next to each other)
+    if (p.a < a0 && a < p.b) a = Math.min(p.b, a0);
+    s.a = Math.min(a, s.b - 1);
+  }
+  // the short's timeline again
+  let out = 0;
+  const oldLast = list.spans.length ? list.spans[list.spans.length - 1].out : 0;
+  for (const s of spans) {
+    s.out = out;
+    out += s.b - s.a;
+  }
+  const last = spans[spans.length - 1];
+  const end = list.end ? { ...list.end, word: list.end.word + ((last?.out ?? 0) - oldLast) } : undefined;
+  const joins = spans.filter((s) => s.before === "piece" || s.before === "pause").map((s) => s.out);
+  return { list: { ...list, spans, frames: out, joins, ...(end ? { end } : {}) }, edges };
+}
+
+/**
+ * The fade at each audio run's ends, seconds: JOINS.quietFadeSec (or `quiet`) where the edge is quiet, the short
+ * JOINS.tightFadeSec where a word starts or stops right at the cut (a long fade there would eat it), and 20 ms at
+ * the short's very start and end (the close has its own fade). Without levels, `quiet` everywhere. Pure: tested.
+ */
+export function joinFades(list: CutList, lv: Levels | null, quiet: number = JOINS.quietFadeSec): { in: number; out: number }[] {
+  const runs = audioRuns(list);
+  const fps = list.fps;
+  const loud = lv ? roomFloor(lv) + JOINS.quietOutDb : Infinity;
+  return runs.map((r, k) => {
+    const lin = lv ? levelIn(lv, r.a / fps - 0.005, r.a / fps + 0.03) : -120;
+    const lout = lv ? levelIn(lv, r.b / fps - 0.03, r.b / fps + 0.005) : -120;
+    return {
+      in: k === 0 ? 0.02 : lin >= loud ? JOINS.tightFadeSec : quiet,
+      out: k === runs.length - 1 ? 0.02 : lout >= loud ? JOINS.tightFadeSec : quiet,
+    };
+  });
+}
+
+/** Black stretches in per-frame lumas (0 to 255): [from, to) frames where the mean luma is under `thr`. Pure: tested. */
+export function blackRuns(luma: number[], thr: number = JOINS.blackLuma): [number, number][] {
+  const out: [number, number][] = [];
+  let s = -1;
+  luma.forEach((y, i) => {
+    if (y < thr && s < 0) s = i;
+    if (y >= thr && s >= 0) {
+      out.push([s, i]);
+      s = -1;
+    }
+  });
+  if (s >= 0) out.push([s, luma.length]);
+  return out;
+}
+
+/** A picture hold: frame `frame` of the cut shown over [from, to), fading out (a join's dissolve) or not (over black). */
+export type HoldPlan = { from: number; to: number; frame: number; fade: boolean; why: "join" | "black" };
+
+/**
+ * The picture holds a cut needs, from its frames' lumas: over each black stretch shorter than JOINS.blackHoldSec
+ * the nearest clear frame (after it, else before it; `long` lists the black stretches too long to hold), and
+ * with a dissolve of `dissolve` frames (0: hard cuts) the frame before each join held under the incoming span's
+ * first frames, fading out, so the word timing does not move. No dissolve where the frames at the join are
+ * black. Pure: tested.
+ */
+export function planHolds(joins: number[], luma: number[], fps: number, dissolve: number): { holds: HoldPlan[]; long: [number, number][] } {
+  const holds: HoldPlan[] = [];
+  const long: [number, number][] = [];
+  const black = blackRuns(luma);
+  const isBlack = (f: number) => black.some(([a, b]) => f >= a && f < b);
+  for (const [a, b] of black) {
+    if (b - a > JOINS.blackHoldSec * fps) {
+      long.push([a, b]);
+      continue;
+    }
+    const frame = b < luma.length ? b : a > 0 ? a - 1 : -1;
+    if (frame >= 0) holds.push({ from: a, to: b, frame, fade: false, why: "black" });
+  }
+  if (dissolve > 0) {
+    for (const j of joins) {
+      if (j <= 0 || j >= luma.length || isBlack(j - 1) || isBlack(j)) continue;
+      holds.push({ from: j, to: Math.min(luma.length, j + dissolve), frame: j - 1, fade: true, why: "join" });
+    }
+  }
+  return { holds: holds.sort((x, y) => x.from - y.from), long };
+}
+
+/** The join setting (`maker.join`): "cut" is 0, "dissolve:N" is N frames (1 to 8), "dissolve" the default. Pure: tested. */
+export function dissolveFrames(setting: unknown): number {
+  if (typeof setting !== "string") return JOINS.dissolveFrames;
+  const m = /^\s*(cut|dissolve)(?::(\d+))?\s*$/i.exec(setting);
+  if (!m) return JOINS.dissolveFrames;
+  if (m[1].toLowerCase() === "cut") return 0;
+  return Math.max(1, Math.min(8, m[2] ? Number(m[2]) : JOINS.dissolveFrames));
+}
+
 /**
  * Cut one clip: the picture from `picture` (with the shifts), the sound from `audio` (no shift), into `out`
- * at 30 fps with a keyframe every second, then the speech normalised to the loudness target. `endFade` (seconds):
- * the sound fades out over the end of the short, never earlier than the last word's end (the tail).
+ * at 30 fps with a keyframe every second, then the speech normalised to the loudness target. `fade`: one fade
+ * for every join (seconds), or each audio run's own (joinFades). `endFade` (seconds): the sound fades out over
+ * the end of the short, never earlier than the last word's end (the tail).
  */
-export function cutClip(list: CutList, picture: string, audio: string, out: string, loud: { lufs: number; tp: number }, fade = 0.02, endFade = 0): void {
+export function cutClip(list: CutList, picture: string, audio: string, out: string, loud: { lufs: number; tp: number }, fade: number | { in: number; out: number }[] = 0.02, endFade = 0): void {
   const fps = list.fps;
   const filter = pictureFilter(probe(picture).height);
   const args = ["-y", "-v", "error"];
@@ -237,9 +428,11 @@ export function cutClip(list: CutList, picture: string, audio: string, out: stri
   const runs = audioRuns(list);
   runs.forEach((r, k) => {
     const d = (r.b - r.a) / fps;
+    const f = typeof fade === "number" ? { in: fade, out: fade } : fade[k] ?? { in: 0.02, out: 0.02 };
+    const fi = Math.min(f.in, d / 2), fo = Math.min(f.out, d / 2);
     args.push("-ss", (r.a / fps).toFixed(4), "-t", (d + 0.1).toFixed(4), "-i", audio);
     fl.push(`[${n}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration=${d.toFixed(4)},asetpts=PTS-STARTPTS,` +
-      `afade=t=in:d=${fade},afade=t=out:st=${Math.max(0, d - fade).toFixed(4)}:d=${fade}[a${k}]`);
+      `afade=t=in:d=${fi.toFixed(4)},afade=t=out:st=${Math.max(0, d - fo).toFixed(4)}:d=${fo.toFixed(4)}[a${k}]`);
     n++;
   });
   fl.push(list.spans.map((_, k) => `[v${k}]`).join("") + `concat=n=${list.spans.length}:v=1:a=0[vo]`);

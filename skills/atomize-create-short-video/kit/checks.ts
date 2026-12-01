@@ -16,7 +16,8 @@ import { spokenNumbers, unsaidNumbers } from "./words";
 
 const CANVAS_W = 1080;
 
-export type Result = { name: string; pass: boolean; level: "error" | "warn"; detail: string };
+/** `note`: a line said once per run rather than per short (a limit of the source, not of the plan). */
+export type Result = { name: string; pass: boolean; level: "error" | "warn"; detail: string; note?: string };
 
 const ok = (name: string, detail = "ok"): Result => ({ name, pass: true, level: "error", detail });
 const fail = (name: string, detail: string, level: "error" | "warn" = "error"): Result => ({ name, pass: false, level, detail });
@@ -316,6 +317,71 @@ export function phraseResult(src: string, d: Pick<ShortData, "moments" | "words"
     : ok("graphics phrases are said", "every phrase the graphics time on is said or a build key");
 }
 
+/** The `style={{ ... }}` object literals of a graphics source (one level of nested braces), as text. Pure: tested. */
+export function styleObjects(src: string): string[] {
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  return [...code.matchAll(/style=\{\{((?:[^{}]|\{[^{}]*\})*)\}\}/g)].map((m) => m[1]);
+}
+
+/**
+ * Text in a box with no room around it: a style that sets a font size and a fill or a border (a card, a chip,
+ * a button) but no padding, or a literal padding under LIMITS.textPadPx. Pure: tested.
+ */
+export function tightTextInSource(src: string): string[] {
+  const out: string[] = [];
+  for (const o of styleObjects(src)) {
+    if (!/\bfontSize\s*:/.test(o) || !/\b(background|backgroundColor|border|borderColor|outline)\s*:/.test(o)) continue;
+    const pad = /\bpadding(?:Left|Right|Inline|Top|Bottom|Block)?\s*:\s*([^,}]+)/.exec(o);
+    if (!pad) {
+      out.push(o.trim().slice(0, 60));
+      continue;
+    }
+    const lits = [...pad[1].matchAll(/(^|[\s"'`])(\d+(?:\.\d+)?)(?:px)?(?=[\s"'`,]|$)/g)].map((m) => Number(m[2]));
+    if (lits.length && /^\s*["'`]?[\d.\spx]+["'`]?\s*$/.test(pad[1]) && Math.min(...lits) < LIMITS.textPadPx) out.push(o.trim().slice(0, 60));
+  }
+  return out;
+}
+
+export function textPadResult(src: string, hasDrawn: boolean): Result {
+  if (!hasDrawn) return ok("text padding", "no drawn graphics");
+  const t = tightTextInSource(src);
+  return t.length
+    ? fail("text padding", `text in a filled or bordered box with no real padding (it reads cut off): ${t.slice(0, 3).map((x) => `"${x}..."`).join(", ")}; give a card, chip or button at least ${LIMITS.textPadPx} px of padding (about half the font size across), and room for the longest label`, "warn")
+    : ok("text padding", "every boxed text has padding");
+}
+
+/**
+ * Waiting shapes too faint to see: a literal opacity (alone or as the factor of an expression, `0.15 * p`) under
+ * LIMITS.minWaitOpacity on a drawn shape. A fade to 0 by an expression is not flagged. Pure: tested.
+ */
+export function faintInSource(src: string): string[] {
+  const out: string[] = [];
+  for (const o of styleObjects(src)) {
+    const m = /\bopacity\s*:\s*(0?\.\d+|0)(?![\d.])\s*(\*|,|$|\})/.exec(o);
+    if (m && Number(m[1]) > 0 && Number(m[1]) < LIMITS.minWaitOpacity) out.push(`opacity ${m[1]}`);
+  }
+  return out;
+}
+
+export function faintResult(src: string, hasDrawn: boolean): Result {
+  if (!hasDrawn) return ok("waiting shapes visible", "no drawn graphics");
+  const f = faintInSource(src);
+  return f.length
+    ? fail("waiting shapes visible", `${f.length} shape(s) drawn at ${[...new Set(f)].join(", ")}: a waiting shape is quiet, never invisible on the stage; use at least ${LIMITS.minWaitOpacity} (or the muted colour at full strength)`, "warn")
+    : ok("waiting shapes visible", `no literal opacity under ${LIMITS.minWaitOpacity}`);
+}
+
+/**
+ * The speaker's footage in the cut: black stretches (per-frame lumas) that no hold covers. Under JOINS.blackHoldSec
+ * the cut holds the nearest clear frame over them, so any left are too long or the cut predates the holds. Pure: tested.
+ */
+export function speakerBlackResult(black: [number, number][], holds: { from: number; to: number; fade: boolean }[], fps: number): Result {
+  const left = black.filter(([a, b]) => !holds.some((h) => !h.fade && h.from <= a && h.to >= b));
+  return left.length
+    ? fail("no black frames (speaker)", `the speaker's footage is black ${left.map(([a, b]) => `${sec(a, fps)}-${sec(b, fps)}`).join(", ")}: run cut again (it holds a clear frame over a stretch under 1 s); a longer one is a stage 1 change`)
+    : ok("no black frames (speaker)", "the speaker's footage is clear on every frame");
+}
+
 export function textSizeResult(src: string, hasDrawn: boolean): Result {
   if (!hasDrawn) return ok("text size", "no drawn graphics");
   const small = smallTextInSource(src);
@@ -405,7 +471,7 @@ export function openResult(results: (Measured & { frame: number })[], fps: numbe
   const what = (r: Measured) => nothing(r) ? "shows nothing" : sparse(r) ? "is nearly empty" : "shows only labels or lines (no main element yet)";
   return bad.length
     ? fail("panel never empty", bad.slice(0, 6).map((r) => `${r.id} at ${sec(r.frame, fps)}: the panel ${what(r)}`).join("; ") +
-      ` (the stage or the main element enters at frame 0 with enter(0) and is in by ${LIMITS.mainInSec} s; before its word a shape may wait faintly, without its label or number)`)
+      ` (the stage or the main element enters at frame 0 with enter(0) and is in by ${LIMITS.mainInSec} s; before its word a shape may wait quietly, clearly visible, without its label or number)`)
     : ok("panel never empty", `${results.length} frame(s) sampled, each with its main element`);
 }
 
@@ -453,12 +519,15 @@ export function endingResults(d: Pick<ShortData, "fps" | "durationInFrames" | "e
       : close.by === "source end" ? "the source footage ends there"
       : close.by === "finder" ? "no words file and no readable sound after the last word, so the finder's cut-out stands"
       : `end.tail_s asks for only ${(close.wanted / fps).toFixed(2)} s`;
-    out.push(fail(name, `the last word ends ${tail.toFixed(2)} s before the end (aim for at least ${END.settleSec} s): ${why}`, "warn"));
+    // a limit of the source, not of the plan: nothing to fix, so it is said once per run, not as a warning per short
+    if (close && (close.by === "next sound" || close.by === "next word" || close.by === "source end")) {
+      out.push({ ...ok(name, `${tail.toFixed(2)} s after the last word (the source's limit: ${why})`), note: `${tail.toFixed(2)} s` });
+    } else out.push(fail(name, `the last word ends ${tail.toFixed(2)} s before the end (aim for at least ${END.settleSec} s): ${why}`, "warn"));
   }
   const fade = d.end.fade ?? 0;
   const late = d.pages.filter((pg) => pg.to > d.durationInFrames - fade && pg.to > (pg.words[pg.words.length - 1]?.to ?? pg.to));
   if (late.length) out.push(fail(name, `caption "${late[0].text}" is still up in the closing fade (until ${sec(late[0].to, fps)}): apply again`));
-  if (!out.length) out.push(ok(name, `${tail.toFixed(2)} s after the last word${sound ? `, the sound fades to ${sound.end.toFixed(0)} dBFS` : ""}${fade ? `, the frame eases out over ${sec(fade, fps)}` : ""}`));
+  if (!out.some((r) => r.name === name)) out.push(ok(name, `${tail.toFixed(2)} s after the last word${sound ? `, the sound fades to ${sound.end.toFixed(0)} dBFS` : ""}${fade ? `, the frame eases out over ${sec(fade, fps)}` : ""}`));
   return out;
 }
 

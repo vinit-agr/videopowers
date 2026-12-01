@@ -4,12 +4,12 @@ How to choose the picks and the backups from the candidates that pass every chec
 
 ## How many
 
-Default 8 to 10 picks, from the workspace settings (`clips.min`, `clips.max`), never more than 12. Plus 2 or 3 backups (`clips.backups`, at most 3). Only candidates that pass every check count.
+Default 8 to 10 picks, from the workspace settings (`clips.min`, `clips.max`), never more than 12. Backups are the distinct passing clips left after the picks, up to `clips.backups` (at most 3): the table below can give fewer than the setting, and the kit says why. Only candidates that pass every check count.
 
 | Passing (after near copies are set aside) | Hand over |
 |---|---|
 | max + 2 or more | max picks + up to 3 backups |
-| min + 2 to max + 1 | all but 2 as picks, 2 backups |
+| min + 2 to max + 1 | all but 2 as picks, 2 backups (even when `clips.backups` is 3) |
 | min to min + 1 | min picks + the rest as backups |
 | under min | every passing clip as a pick, no backups, and the reason |
 
@@ -17,7 +17,7 @@ Default 8 to 10 picks, from the workspace settings (`clips.min`, `clips.max`), n
 
 - Different topics first: one clip per topic before a second from any topic.
 - Different shapes where the material allows: a list, a story, a myth and fact, a number.
-- Never two clips that share most of their seconds (the kit's near-copy check).
+- Never two clips that share most of the shorter one's seconds (the kit's near-copy check). It keeps the better of the two on score and names the other as its alternative, with the share of each, so a clip that a longer one borrows from is still offered ("drop C24, use C01").
 
 `python3 KIT/finder.py pick SH --dry-run` shows what it would propose, with the near copies it sets aside and any shortfall, and writes nothing. `python3 KIT/finder.py pick SH` applies these rules on its own: best total first, one per topic first, no near copies. When your judgment of variety differs (two topics that are really one, a shape repeated too often), pass the ids: `python3 KIT/finder.py pick SH --ids C01,C04,C07 --backups C09,C12`. It refuses an id that does not pass.
 

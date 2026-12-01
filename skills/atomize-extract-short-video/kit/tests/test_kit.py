@@ -173,8 +173,10 @@ class GateTest(unittest.TestCase):
         self.assertTrue(any("opens with 'So'" in f for f in self.check(c)["fails"]))
         c = dict(self.cands[0], pieces=["S001-S002", "S004-S006"])
         self.assertTrue(any("no 'why'" in f for f in self.check(c)["fails"]))
-        c = dict(self.cands[0], hook_title="Ruin your skillet fast")
-        self.assertTrue(any("not the speaker's words" in f for f in self.check(c)["fails"]))
+        c = dict(self.cands[0], hook_title="Ruin your skillet fast")  # a headline may use words never said
+        self.assertFalse(any("hook_title" in f for f in self.check(c)["fails"]))
+        c = dict(self.cands[0], hook_title="Ruin a skillet in 3 days")  # but never a number the clip never says
+        self.assertTrue(any("hook_title: number 3" in f for f in self.check(c)["fails"]))
         c = dict(self.cands[0], hook_title="x" * 41)
         self.assertTrue(any("characters" in f for f in self.check(c)["fails"]))
         c = dict(self.cands[0], payoff="a line never said")
@@ -591,6 +593,150 @@ class TestRunFixes(unittest.TestCase):
         self.assertIn("Check before making", html)
 
 
+class SecondTestFixes(unittest.TestCase):
+    """Fixes from the second real test: a workspace beside the video folder, the pipeline's master under
+    renders/<version>/final, edit fragments, an unnamed person in the opening, fresh-viewer notes that are not gate
+    problems, standalone titles, near copies both ways, black picture at a cut."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_workspace_beside_the_video_folder(self):
+        vd = self.tmp / "prod" / "video-1"
+        vd.mkdir(parents=True)
+        ws, note = paths.locate_workspace(vd)
+        self.assertIsNone(ws)
+        self.assertIn("WARNING", note)
+        self.assertIn("--workspace", note)
+        (self.tmp / "prod" / "content").mkdir()
+        (self.tmp / "prod" / "content" / "videopowers.md").write_text("# w\n")
+        ws, note = paths.locate_workspace(vd)
+        self.assertEqual(ws, (self.tmp / "prod" / "content").resolve())
+        self.assertIn("beside", note)
+        (self.tmp / "prod" / "other").mkdir()
+        (self.tmp / "prod" / "other" / "videopowers.md").write_text("# w\n")
+        ws, note = paths.locate_workspace(vd)
+        self.assertIsNone(ws)
+        self.assertIn("several", note)
+        (self.tmp / "prod" / "videopowers.md").write_text("# w\n")  # above wins, with no note
+        self.assertEqual(paths.locate_workspace(vd), ((self.tmp / "prod").resolve(), ""))
+
+    def test_master_under_renders_final(self):
+        vd = fixture.make_video_folder(self.tmp, video=False)
+        (vd / "source" / "final-cut.mp4").write_bytes(b"x")
+        (vd / "renders" / "v2" / "final").mkdir(parents=True)
+        (vd / "renders" / "v2" / "final" / "edit_4k.mp4").write_bytes(b"x")
+        self.assertTrue(paths.resolve_inputs(vd, {})["video"].endswith("renders/v2/final/edit_4k.mp4"))
+
+    def frag_state(self):
+        words = fixture.make_words(["We sent a long form to every visitor who asked.", "Nobody ever called them back."])
+        cut = next(i for i, w in enumerate(words) if w["w"] == "asked.")
+        frag = {"w": "form.", "s": words[cut]["e"] + 0.05, "e": words[cut]["e"] + 0.13}
+        words = words[:cut + 1] + [frag] + words[cut + 1:]
+        return words, W.sentences(words)
+
+    def test_fragments_flagged_and_skipped(self):
+        words, sents = self.frag_state()
+        self.assertEqual([s["flags"][:1] for s in sents], [[], ["FRAG"], []])
+        self.assertIn("FRAG = a sliver", W.sentences_md(sents))
+        p = CL.resolve_pieces({"pieces": ["S001-S003"]}, words, sents)
+        self.assertEqual(len(p), 2)
+        self.assertNotIn("form.", CL.clip_text(p, words))
+        self.assertIn("'form.'", p[1]["why"])
+        self.assertTrue(p[1]["frag_split"])
+        with self.assertRaises(CL.PieceError):
+            CL.resolve_pieces({"pieces": ["S002"]}, words, sents)
+        c = {"id": "C01", "topic": "t", "hook_title": "Nobody called them back", "payoff": "Nobody ever called them back.",
+             "why_alone": "x", "brief": {"about": "x"}, "pieces": ["S001-S003"]}
+        r = CL.check_candidate(c, words, sents, paths.merge(SETTINGS, {"length_s": {"min": 1}}), {})
+        self.assertTrue(any("edit fragment" in w for w in r["warnings"]), r["warnings"])
+        self.assertFalse(any("join after" in f for f in r["fails"]))
+
+    def person_check(self, script, **kw):
+        words = fixture.make_words(script)
+        sents = W.sentences(words)
+        c = dict(fixture.candidates()["candidates"][0], pieces=[f"S001-S{len(script):03d}"],
+                 hook_title="Seven things", payoff=script[-1], **kw)
+        return CL.check_candidate(c, words, sents, paths.merge(SETTINGS, {"length_s": {"min": 1}}), {})
+
+    def test_unnamed_person_in_the_opening_fails(self):
+        rest = ["Number one, she can ask about the price.", "That is the first thing to get right."]
+        r = self.person_check(["Here are the seven things every chat should give her."] + rest)
+        self.assertTrue(any("'her' in the opening" in f for f in r["fails"]), r["fails"])
+        r = self.person_check(["A nurse is on your website late at night.", "Here are seven things to give her."] + rest)
+        self.assertFalse(any("in the opening" in f for f in r["fails"]), r["fails"])
+        r = self.person_check(["They never call back after the first form.", "Here are seven fixes."] + rest)
+        self.assertTrue(any("'They' in the opening" in f for f in r["fails"]), r["fails"])
+        r = self.person_check(["When Maria opens the site at night, she sees a form.", "Here are seven fixes."] + rest)
+        self.assertFalse(any("in the opening" in f for f in r["fails"]), r["fails"])
+        r = self.person_check(["The plumber shows up and he quotes twice.", "Here are seven fixes."] + rest)
+        self.assertTrue(any("in the opening" in f for f in r["fails"]))
+        r = self.person_check(["The plumber shows up and he quotes twice.", "Here are seven fixes."] + rest,
+                              person_word="plumber")
+        self.assertFalse(any("in the opening" in f for f in r["fails"]), r["fails"])
+        # past the opening sentences a pronoun is the gate's judgment, not the kit's
+        r = self.person_check(["Forms lose leads at night.", "Calls lose them too.", "Then she leaves."])
+        self.assertFalse(any("in the opening" in f for f in r["fails"]), r["fails"])
+
+    def test_fresh_viewer_concern_kinds(self):
+        words, sents = state()
+        c = fixture.candidates()["candidates"][0]
+        fresh = fresh_for([c], words, sents)
+
+        def run(concern, **kw):
+            fv = {"C01": dict(fresh["C01"], concerns=[concern])}
+            return CL.check_candidate(dict(c, **kw), words, sents, SETTINGS, fv)
+        # past the opening, a person the viewer could not place needs an answer naming who it is
+        r = run("who she is is unclear")
+        self.assertTrue(any("could not place" in f for f in r["fails"]), r["fails"])
+        r = run("'her' is never introduced", fresh_answer="her is the parent the clip names in its second sentence")
+        self.assertTrue(r["pass"], r["fails"])
+        self.assertTrue(any("asked who a person is" in w for w in r["warnings"]))
+        r = run("the on-screen line is vague; the jargon may lose people")
+        self.assertTrue(r["pass"], r["fails"])
+        self.assertTrue(any("not a gate problem" in w for w in r["warnings"]))
+        r = run("the study is never named")
+        self.assertTrue(any("names a problem" in f for f in r["fails"]))
+
+    def test_audience_titles(self):
+        res = [{"pass": True, "hook_title": t} for t in ("Why clinics lose calls", "Forms at night", "A clinic's form")]
+        self.assertEqual(CL.audience_titles(res, ["clinic"]), (2, 3))
+        self.assertEqual(CL.audience_titles(res, []), (0, 3))
+        self.assertEqual(paths.load_settings({})["hook"]["audience_words"], [])
+        tpl = json.loads((KIT.parent / "templates" / "shorts-settings.json").read_text())
+        self.assertEqual(tpl["hook"]["audience_words"], [])
+
+    def test_overlap_note_both_ways(self):
+        a = {"id": "C01", "pieces": [{"start": 0, "end": 40}]}
+        b = {"id": "C24", "pieces": [{"start": 0, "end": 30}, {"start": 60, "end": 100}]}
+        self.assertEqual(CL.overlap_note(a, b), "75 % of C01, 43 % of C24")
+
+    def test_black_at_a_cut(self):
+        log = "[blackdetect @ 0x1] black_start:176.2 black_end:176.73 black_duration:0.53\n"
+        black = media.parse_blackdetect(log)
+        self.assertEqual(black, [{"start": 176.2, "end": 176.73}])
+        pieces = [{"start": 100, "end": 120, "cut_in": 99.9, "cut_out": 120.1},
+                  {"start": 176.25, "end": 190, "cut_in": 176.2, "cut_out": 190.1}]
+        got = CL.black_in_pieces(pieces, black)
+        self.assertEqual(len(got), 1)
+        self.assertIn("at its start of piece 2", got[0])
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+    def test_black_stretches_from_video(self):
+        out = self.tmp / "b.mp4"
+        media.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=30:duration=1",
+                   "-f", "lavfi", "-i", "color=c=black:size=160x90:rate=30:duration=0.5", "-f", "lavfi", "-i",
+                   "testsrc2=size=160x90:rate=30:duration=1", "-filter_complex", "[0:v][1:v][2:v]concat=n=3:v=1",
+                   *media.h264("work"), "-pix_fmt", "yuv420p", str(out)])
+        got = media.black_stretches(out)
+        self.assertEqual(len(got), 1)
+        self.assertAlmostEqual(got[0]["start"], 1.0, delta=0.1)
+        self.assertAlmostEqual(got[0]["end"], 1.5, delta=0.1)
+
+
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
 class FlowTest(unittest.TestCase):
     """The kit end to end on a synthetic video: prepare, sentences, check, fresh, pick, previews, review, approve."""
@@ -610,6 +756,7 @@ class FlowTest(unittest.TestCase):
             vd = fixture.make_video_folder(tmp)
             self.assertEqual(finder.main(["prepare", str(vd), "--test", "--face", "motion"]), 0)
             sh = vd / "shorts-test"
+            self.assertEqual(R.read_json(sh / "black.json")["stretches"], [])
             self.assertEqual(finder.main(["prepare", str(vd), "--into", "shorts", "--test"]), 1)
             self.assertEqual(finder.main(["sentences", str(sh)]), 0)
             # words: word@time lines; fix: one word heard as two, recorded and carried as a caveat

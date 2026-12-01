@@ -32,7 +32,9 @@
   },
   "hook": {
     "max_chars": 40,
-    "hold": 3.2
+    "hold": 3.2,
+    "_audience_words": "words the target viewers search and tap for (their niche, their role), allowed in hook titles even when the speaker never says them. Use them on some titles, not on every one.",
+    "audience_words": []
   },
   "audio": {
     "lufs": -14,

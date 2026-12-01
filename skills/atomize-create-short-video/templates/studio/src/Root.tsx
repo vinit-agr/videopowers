@@ -4,6 +4,7 @@ import { loadStyleFonts } from "./style";
 import { Short, ShortProps } from "./Short";
 import { SHORTS } from "./shorts";
 import { CANVAS } from "./runtime/defaults";
+import { LookBoard, LookBoardProps } from "./LookBoard";
 
 loadStyleFonts();
 
@@ -14,6 +15,9 @@ const ById: React.FC<ShortProps> = ({ id, mode, source }) => {
 };
 
 export const Root: React.FC = () => (
+  <>
+  <Composition id="look" component={LookBoard} durationInFrames={1} fps={CANVAS.fps} width={CANVAS.w} height={CANVAS.h}
+    defaultProps={{ board: "swatches" } as LookBoardProps} />
   <Folder name="shorts">
     {SHORTS.map(({ data }) => (
       <Composition
@@ -28,4 +32,5 @@ export const Root: React.FC = () => (
       />
     ))}
   </Folder>
+  </>
 );

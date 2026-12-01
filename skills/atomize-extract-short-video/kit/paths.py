@@ -32,7 +32,7 @@ DEFAULT_SETTINGS = {
     "finder": {"auto_approve": False},
     "maker": {"stills_stop": True},
     "captions": {"max_words": 4},
-    "hook": {"max_chars": 40},
+    "hook": {"max_chars": 40, "audience_words": []},
     "platforms": ["youtube-shorts", "instagram-reels", "tiktok", "linkedin"],
 }
 HARD_MAX_CLIPS = 12
@@ -50,6 +50,35 @@ def find_workspace(start: Path) -> Path | None:
         if (d / "videopowers.md").is_file():
             return d
     return None
+
+
+def _children_with_workspace(folder: Path) -> list[Path]:
+    try:
+        return sorted(d for d in folder.iterdir() if d.is_dir() and (d / "videopowers.md").is_file())
+    except OSError:
+        return []
+
+
+def locate_workspace(start: Path) -> tuple[Path | None, str]:
+    """The workspace for a video folder, and a note on how it was found. Walks up first; then looks in the
+    folders beside the video folder, then beside its parent, for exactly one that holds videopowers.md.
+    With none, or more than one beside it, returns None and a warning that asks for --workspace."""
+    p = Path(start).resolve()
+    if p.is_file():
+        p = p.parent
+    up = find_workspace(p)
+    if up:
+        return up, ""
+    for near in (p.parent, p.parent.parent):
+        hits = [d for d in _children_with_workspace(near) if d != p]
+        if len(hits) == 1:
+            return hits[0], (f"workspace found beside the video folder, not above it: {hits[0]} "
+                             "(pass --workspace to use another)")
+        if len(hits) > 1:
+            return None, ("WARNING: several workspaces beside the video folder ("
+                          + ", ".join(str(h) for h in hits) + "): none used; pass --workspace <dir>")
+    return None, ("WARNING: no workspace found above or beside the video folder: no notes, settings or used-clips "
+                  "list. Pass --workspace <dir> (the folder holding videopowers.md) if there is one")
 
 
 def workspace_keys(root: Path | None) -> dict:
@@ -120,7 +149,10 @@ def detect_layout(vd: Path) -> tuple[str, dict]:
         proxy = vd / "motion" / "public" / "footage" / "proxy.mp4"
         render = None
         if (vd / "renders").is_dir():
-            render = _newest(vd / "renders", "*master*.mp4") or _newest(vd / "renders", "*.mp4")
+            masters = [p for pat in ("*master*.mp4", "**/final/*.mp4") for p in (vd / "renders").glob(pat)
+                       if p.is_file()]
+            render = (max(masters, key=lambda p: p.stat().st_mtime) if masters else None) \
+                or _newest(vd / "renders", "*.mp4")
         if clean.is_file():
             found["footage"] = proxy if proxy.is_file() else clean
         found["video"] = render or (clean if clean.is_file() else None)
@@ -255,7 +287,10 @@ def main(argv: list[str] | None = None) -> int:
     if not vd.is_dir():
         print(f"error: no folder {vd}")
         return 1
-    keys = workspace_keys(find_workspace(vd))
+    ws, note = locate_workspace(vd)
+    keys = workspace_keys(ws)
+    if note:
+        print(note)
     flags = {k: getattr(a, f"f_{k}") for k in ("words", "video", "footage", "sync", "script")}
     flags["research"] = a.research
     inp = resolve_inputs(vd, flags)

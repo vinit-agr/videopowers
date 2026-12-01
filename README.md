@@ -15,11 +15,14 @@ ideation ─► research + outline ─► script ─► record ─► rough cut 
 (+ packaging v1)  (gate 1: Approved)  (gate 2: Locked)                     │
                          render ◄─ polish ◄─ visuals ◄─ layout ◄─ setup ◄──┤
                                    (motion graphics, in Remotion)          │
-                                                                           └─► atomize-extract ─► atomize-create
-                                                                               (micro content: LinkedIn posts + a newsletter article)
+                                                                           ├─► atomize-extract ─► atomize-create
+                                                                           │   (micro content: LinkedIn posts + a newsletter article)
+                                                                           └─► atomize-extract-short-video ─► atomize-create-short-video
+                                                                               (short vertical videos: Shorts, Reels, TikTok, LinkedIn)
 ```
 
-The micro content branch starts at the final cut, in parallel with the motion
+The micro content and short video branches start at the final cut (the
+short video branch also reads the finished long edit when there is one), in parallel with the motion
 graphics: it needs only what was said and the research, not the graphics. The
 posts are ready when the video goes live; the video's link is added afterwards
 with one command.
@@ -41,6 +44,8 @@ with one command.
 | `mg-polish` | motion graphics | tightening + sound effects, in Remotion | planned |
 | `mg-render` | delivery | machine-aware parallel chunk render with retry/recover, 4K stitch | planned |
 | `atomize-extract` | micro content | finished video → scored post ideas (3 per account plus backups), one review page, then infographic and carousel visuals in the company's brand, plus a newsletter article plan; stops for review after the ideas and after the visuals | **built** |
+| `atomize-extract-short-video` | short video | finished long video → 20 to 30 candidate clips that each stand alone (hook, reason to keep watching, payoff), checked for truth to what was said and by a separate fresh-viewer agent, 8 to 10 picks plus backups with standalone headline titles, rough previews and one review page; stops for approval | **built** |
+| `atomize-create-short-video` | short video | approved clips → finished 1080x1920 shorts in Remotion: smooth joins, new graphics that act out each line with playful motion, karaoke captions, one music track and soft sound effects; stops at a stills sheet, renders checked and reviewed drafts, then finals with captions files and post texts per platform | **built** |
 | `atomize-create` | micro content | matches each post to the account that can tell it best, writes every post in that account's voice and the article, checks them against the quality bar, and hands them over ready to post, with copy and download buttons | **built** |
 
 ### The content workspace
@@ -89,6 +94,28 @@ own private workspace.
   live in the content workspace (`skills/content-ideation/references/workspace.md`,
   *Micro content files*). Needs Python 3.10+ with `pyyaml` and `pillow`, and
   Google Chrome or Chromium.
+
+### Short videos: two stages, two stops
+
+- **`atomize-extract-short-video`** maps every sentence of the long video and
+  finds clips of 30 to 90 seconds that a stranger can follow: no pointer to
+  something unseen, every person introduced before a pronoun, the speaker's
+  own words in the order said. Each clip's title is its own headline, written
+  for the audience and true to the clip. A separate agent that knows nothing
+  of the long video watches the words of each clip; only the clips it follows
+  are picked. It stops for your approval on a review page of rough previews.
+- **`atomize-create-short-video`** cuts each approved clip on the quiet
+  between words, with soft dissolves, and builds a short in a per-run Remotion
+  studio: the speaker full screen for the hook, then at the bottom of the
+  frame while new graphics on the stage above act out what is said. The look
+  comes from a style package (`mk look` previews one before any clip is
+  picked). It stops at a stills sheet for your OK, renders 720p drafts that
+  pass automatic checks and a fresh review, then the 1080x1920 finals with a
+  captions file and post texts for each platform.
+- Needs Python 3.10+, Node.js 20+ with pnpm, and ffmpeg. Every render runs on
+  your own machine. Remotion has its own license: free for individuals and
+  small companies, a company license above that
+  ([remotion.dev/license](https://www.remotion.dev/license)).
 
 The final cut is deliberately **not** a skill — pacing decisions belong to a
 human in the edit bay.

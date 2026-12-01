@@ -24,12 +24,13 @@ Template: `templates/shorts-settings.json`. Copy it into the workspace and list 
 | Key | Default | Means |
 |---|---|---|
 | `clips.min`, `clips.max` | 8, 10 | how many picks; `max` is capped at 12 |
-| `clips.backups` | 3 | backups, at most 3 |
+| `clips.backups` | 3 | the most backups, at most 3; backups are the distinct passing clips left after the picks, so there can be fewer (`picking.md`) |
 | `length_s.min`, `length_s.max`, `length_s.aim` | 30, 90, 45 | seconds of speech per clip; ties go to the clip nearer `aim` |
 | `finder.auto_approve` | false | true skips the finder's review stop, like the word `auto` |
 | `maker.stills_stop` | true | false skips the maker's stills stop, like `no stills` |
 | `captions.max_words` | 4 | words per caption; a number and its unit are never split across captions or lines (always on, no key) |
 | `hook.max_chars` | 40 | the hook title's limit |
+| `hook.audience_words` | none | words the target viewers tap for (their niche, their role), allowed in hook titles though the speaker never says them; used on some titles, not all (`finding.md`, Hook titles) |
 | `platforms` | four | where the shorts go: `youtube-shorts`, `instagram-reels`, `tiktok`, `linkedin` |
 
 Keys starting with `_` are comments.

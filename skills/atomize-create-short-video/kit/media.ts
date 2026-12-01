@@ -443,3 +443,23 @@ export function endLevel(file: string, sec = 0.05): { end: number; body: number 
   const pow = (xs: number[]) => 10 * Math.log10(xs.reduce((n, x) => n + Math.pow(10, x / 10), 0) / xs.length + 1e-12);
   return { end: pow(tail.slice(-Math.max(1, Math.round(sec / 0.01)))), body: pow(all) };
 }
+
+/** The mean luma (0 to 255) of every frame of a video, from a 16x9 grey thumbnail per frame. */
+export function frameLumas(file: string): number[] {
+  const r = spawnSync("ffmpeg", ["-v", "error", "-i", file, "-an", "-vf", "scale=16:9,format=gray", "-f", "rawvideo", "-"], { maxBuffer: 1 << 28 });
+  if (r.status !== 0 || !r.stdout) return [];
+  const buf = r.stdout as Buffer;
+  const out: number[] = [];
+  for (let i = 0; i + 144 <= buf.length; i += 144) {
+    let s = 0;
+    for (let j = 0; j < 144; j++) s += buf[i + j];
+    out.push(s / 144);
+  }
+  return out;
+}
+
+/** Writes frame `n` (0-based) of a video as a high-quality JPEG. */
+export function extractFrame(file: string, n: number, out: string): void {
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  must("ffmpeg", ["-y", "-v", "error", "-i", file, "-vf", `select=eq(n\\,${n})`, "-frames:v", "1", "-q:v", "2", out]);
+}

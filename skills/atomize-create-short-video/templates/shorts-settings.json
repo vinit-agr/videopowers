@@ -9,7 +9,10 @@
     "_structure": "what mk plan proposes: stack (the default: hook full screen, one move into the full-width bottom, graphics on the stage above) or classic (speaker, one split stretch, speaker; mk plan proposes it by itself, with the reason, for a short whose face cannot be framed in the bottom window). reward (stack only): graphics or speaker. motion: playful or calm.",
     "structure": "stack",
     "reward": "graphics",
-    "motion": "playful"
+    "motion": "playful",
+    "_join": "the picture at every join: dissolve:N (N frames, 4 by default: the outgoing frame held under the incoming one, no word moves; a hard cut during the stack's move and over black frames) or cut. join_fade_s: the sound's fade where the join's edge is quiet (a word right at the cut gets 12 ms).",
+    "join": "dissolve:4",
+    "join_fade_s": 0.05
   },
   "captions": {
     "max_words": 4,
@@ -19,7 +22,9 @@
   },
   "hook": {
     "max_chars": 40,
-    "hold": 3.2
+    "hold": 3.2,
+    "_audience_words": "words for the people the shorts are for (their niche, role or place) that a hook title may use although the clip never says them; every number and claim still comes from the clip.",
+    "audience_words": []
   },
   "audio": {
     "lufs": -14,

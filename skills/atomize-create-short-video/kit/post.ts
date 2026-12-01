@@ -11,7 +11,7 @@ export const PLATFORMS: Record<string, { title: string; fields: { name: string; 
   "youtube-shorts": {
     title: "YouTube Shorts",
     fields: [
-      { name: "Title", max: 100, aim: 60, hint: "the hook in the speaker's words" },
+      { name: "Title", max: 100, aim: 60, hint: "the short's headline (the hook title or close to it), every number said in the clip" },
       { name: "Description", max: 5000, aim: 300, hint: "two or three plain lines on what the viewer gets, then the hashtags" },
     ],
   },

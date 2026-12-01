@@ -141,3 +141,22 @@ export function mergeState<S extends object>(mem: S, start: S | undefined, disk:
   }
   return out;
 }
+
+/**
+ * Whether `final` may render a short's newest draft (version `draft`) without --force, and why not: a passing
+ * fresh review of that version (or a later one), or a user-approved fix (draft --user-fix) of that version whose
+ * checks ran and pass. Pure: tested.
+ */
+export function finalGate(o: {
+  draft: number; review: { verdict: string; version: number } | null; userFix: string | null; checks: { pass: boolean } | null;
+}): { ok: boolean; by: "review" | "user-fix" | null; why: string } {
+  if (!o.draft) return { ok: false, by: null, why: "no draft yet (run draft)" };
+  if (o.review && o.review.verdict === "pass" && o.review.version >= o.draft) return { ok: true, by: "review", why: `the fresh review of v${o.review.version} passed` };
+  if (o.userFix !== null) {
+    if (!o.checks) return { ok: false, by: null, why: `v${o.draft} is a user-approved fix ("${o.userFix}") but its checks never finished (run mk check SH --ids <id>)` };
+    if (!o.checks.pass) return { ok: false, by: null, why: `v${o.draft} is a user-approved fix ("${o.userFix}") but its checks fail: fix them and draft again with --user-fix` };
+    return { ok: true, by: "user-fix", why: `v${o.draft} is the user's fix ("${o.userFix}") and its checks pass` };
+  }
+  const rv = !o.review ? "no fresh review yet" : o.review.verdict !== "pass" ? `the fresh review of v${o.review.version} says ${o.review.verdict || "nothing"}` : `the passing review is of v${o.review.version}, older than the newest draft`;
+  return { ok: false, by: null, why: `v${o.draft}: ${rv}, and it is not a user-approved fix (draft --ids <id> --user-fix "<the user's note>" records one)` };
+}

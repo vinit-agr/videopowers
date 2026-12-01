@@ -138,7 +138,7 @@ export function writeSoundFixture(video: string, ws: string): void {
       `sine=frequency=${freq}:duration=${sec}`, "-filter_complex", "[0][1]amix=inputs=2:normalize=0,afade=t=out:st=" + Math.max(0, sec - 0.05).toFixed(2) + ":d=0.05", "-ar", "48000", out]);
   };
   tone(path.join(video, "edit", "audio", "music", "cue-1.m4a"), 6, 330);
-  fs.writeFileSync(path.join(video, "edit", "music-cues.json"), JSON.stringify({ cues: [{ id: "cue-1", src: "audio/music/cue-1.m4a", a: 0, b: 30, mood: "warm", licence: "own test tone" }] }, null, 2));
+  fs.writeFileSync(path.join(video, "edit", "music-cues.json"), JSON.stringify({ cues: [{ id: "cue-1", src: "audio/music/cue-1.m4a", from_s: 0, to_s: 30, mood: "warm", licence: "own test tone" }] }, null, 2));
   for (const [n, f] of [["whoosh", 600], ["land", 300], ["chime", 880], ["tick", 1200]] as const) tone(path.join(video, "edit", "audio", `${n}.wav`), 0.4, f, 0.2);
   fs.writeFileSync(path.join(video, "CREDITS.md"), "# Credits\n\n| File | Source |\n|---|---|\n| edit/audio/*.wav | own test tones |\n");
   tone(path.join(ws, "assets", "music", "calm-1.m4a"), 20, 220);

@@ -153,13 +153,17 @@ describe("the close in the plan and on screen", () => {
     const kf = keyFrames(d);
     expect(kf[kf.length - 1].frame).toBe(d.durationInFrames - 1 - d.end.fade!);
   });
-  it("'ending settles' passes a faded tail and warns, naming why, when the source had no room", () => {
+  it("'ending settles' passes a faded tail, and notes once per run (no warning) when the source had no room", () => {
     const d = run(long).data;
     const good = endingResults(d, long.end!, { end: -70, body: -20 });
     expect(good.every((r) => r.pass)).toBe(true);
     const dt = run(tight).data;
     const short = endingResults(dt, tight.end!, { end: -70, body: -20 });
-    expect(short.some((r) => !r.pass && r.level === "warn" && /no more room/.test(r.detail))).toBe(true);
+    expect(short.every((r) => r.pass)).toBe(true);
+    expect(short.some((r) => r.note && /no more room/.test(r.detail))).toBe(true);
+    // a tail the settings cut short is the plan's to fix: a warning
+    const asked = endingResults(dt, { ...tight.end!, by: "setting" }, { end: -70, body: -20 });
+    expect(asked.some((r) => !r.pass && r.level === "warn" && /end.tail_s/.test(r.detail))).toBe(true);
     const loud = endingResults(d, null, { end: -18, body: -20 });
     expect(loud.some((r) => !r.pass && r.level === "error" && /does not fade/.test(r.detail))).toBe(true);
   });

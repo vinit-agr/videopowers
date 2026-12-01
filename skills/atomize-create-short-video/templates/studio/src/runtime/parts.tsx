@@ -3,11 +3,11 @@
  * Look values come from LOOK (style.ts); sizes from defaults.ts. Clips never edit this file.
  */
 import React from "react";
-import { AbsoluteFill, Audio, Img, OffthreadVideo, Sequence, staticFile } from "remotion";
+import { AbsoluteFill, Audio, Img, OffthreadVideo, Sequence, staticFile, useCurrentFrame } from "remotion";
 import { measureText } from "@remotion/layout-utils";
-import { LOOK } from "../style";
+import { LOOK, StyleBackdrop } from "../style";
 import { CANVAS, CAPTIONS, END, GRAPHIC_SIZES, HOOK, LAYOUT, STACK } from "./defaults";
-import { activeWord, captionRect, ctaRect, ease, endFadeAt, endVolumeAt, FrameState, hookRect, inset, mediaFit, noteRect } from "./geometry";
+import { activeWord, captionRect, ctaRect, ease, endFadeAt, endVolumeAt, FrameState, holdAt, hookRect, inset, mediaFit, noteRect } from "./geometry";
 import { calm, easeOut, GraphicProps, Graphics, momentOn, phraseFrame, stretchMoments } from "./slot";
 import { NamedContext, NamedFile } from "./logo";
 import { musicGainAt, musicSegments, segmentWeight } from "./sound";
@@ -23,7 +23,16 @@ function mediaStyle(m: NonNullable<Moment["media"]>, box: { w: number; h: number
   };
 }
 
+/**
+ * The stage behind everything, edge to edge (the whole frame; the stack's stage area x 0 to 1080, y 0 to 1020 at
+ * rest): the style package's own `Backdrop` component (parts.tsx) when it has one, else SHORTS.backdrop's CSS
+ * (a gradient), else a grid or the flat stage colour. The checks never see it: they render the graphics alone
+ * on the flat stage colour (TOKENS.stage), which is also the end fade's colour.
+ */
 export const Backdrop: React.FC = () => {
+  const frame = useCurrentFrame();
+  if (StyleBackdrop) return <AbsoluteFill style={{ background: LOOK.stage }}><StyleBackdrop width={CANVAS.w} height={CANVAS.h} frame={frame} /></AbsoluteFill>;
+  if (LOOK.backdropCss) return <AbsoluteFill style={{ background: LOOK.stage }}><AbsoluteFill style={{ background: LOOK.backdropCss }} /></AbsoluteFill>;
   if (LOOK.backdrop !== "grid") return <AbsoluteFill style={{ background: LOOK.stage }} />;
   const c = LOOK.gridCell;
   return (
@@ -55,6 +64,8 @@ export const Speaker: React.FC<{ sp: SpeakerBox; data: ShortData; source?: boole
       width: data.video.w * place.scale, height: data.video.h * place.scale, maxWidth: "none",
     };
     const fromSource = Boolean(source && data.source && data.source.spans.length);
+    // a join's dissolve or a clear frame over black (from the cut): the same in the draft and the final
+    const hold = holdAt(data, useCurrentFrame());
     return (
       <>
         <div
@@ -68,6 +79,7 @@ export const Speaker: React.FC<{ sp: SpeakerBox; data: ShortData; source?: boole
               <OffthreadVideo muted src={staticFile(data.source!.src)} trimBefore={Math.round(x.at * data.fps)} style={style} />
             </Sequence>
           )) : <OffthreadVideo muted={muted || fromSource} src={staticFile(data.video.src)} style={style} />}
+          {hold && !muted ? <Img src={staticFile(hold.src)} style={{ ...style, opacity: hold.opacity }} /> : null}
         </div>
         {fromSource && !muted ? <Audio src={staticFile(data.video.src)} /> : null}
       </>
@@ -281,7 +293,7 @@ export const GraphicLayer: React.FC<{ s: FrameState; data: ShortData; graphics: 
         </AbsoluteFill>
       );
     }
-    const box = inset(s.panel.full, LAYOUT.slotPad);
+    const box = inset(s.panel.full, layout === "stack" ? STACK.slotPad : LAYOUT.slotPad);
     const namedOf = (xs: Moment[]): NamedFile[] => xs.flatMap((y) => (y.named || []).filter((n) => n.src).map((n) => ({ name: n.name, src: n.src!, source: n.source })));
     const allNamed = namedOf(data.moments);
     const propsFor = (x: Moment, origin: number, named: NamedFile[] = namedOf([x])): GraphicProps => {
@@ -306,6 +318,13 @@ export const GraphicLayer: React.FC<{ s: FrameState; data: ShortData; graphics: 
       return {
         box: { w: box.w, h: box.h }, frame: local, fps: data.fps, moment: x, look: LOOK, sizes: GRAPHIC_SIZES, at, enter, landOn, countUp,
         words: data.words.map((w) => ({ ...w, from: w.from - origin, to: w.to - origin })),
+        wordFrames: (phrase: string) => {
+          const f = phraseFrame(data.words, phrase, x.from - data.fps * 2);
+          if (f < 0) return [];
+          const i = data.words.findIndex((w) => w.from === f);
+          const n = phrase.split(/\s+/).filter(Boolean).length;
+          return data.words.slice(i, i + n).map((w) => w.from - origin);
+        },
         stretch: { ids, index, prev: ids[index - 1] ?? null, next: ids[index + 1] ?? null, frame: frame - seg.from },
         named,
       };

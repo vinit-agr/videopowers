@@ -37,6 +37,29 @@ QUALIFIER_GAP = 2.0    # seconds; a word further away from the cut than this is 
 HEDGE = re.compile(r"\b(but|though|although|however|weaker|copy|unclear|confus\w*|assum\w*|points? (to|back)|"
                    r"unseen|jumps?|spreads?|drifts?|wanders?|never (said|explained|shown))\b", re.I)
 OVERLAP_SAME = 0.5     # two clips sharing more than this share of the shorter one are near copies
+# A person pointed to in the clip's opening before the clip says who it is. he/she and their forms always need an
+# introduction; they/them only right at the start, where nothing comes before them.
+PERSON_PRONOUNS = {"he", "him", "his", "himself", "she", "her", "hers", "herself"}
+PLURAL_PRONOUNS = {"they", "them", "their", "theirs", "themselves"}
+OPENING_SENTENCES = 2  # the stretch of the clip checked for an unnamed person
+PERSON_NOUNS = set("""person people man men woman women guy lady someone somebody anyone everyone nobody mother mom mum
+father dad parent child children kid son daughter baby boy girl brother sister wife husband partner friend family
+grandmother grandfather grandma grandpa teen teenager adult customer client patient user visitor caller buyer seller
+shopper consumer lead prospect founder owner ceo manager boss employee colleague coworker worker staff team doctor
+nurse therapist teacher student coach reader viewer listener member neighbour neighbor guest host chef cook driver
+author writer artist player fan subscriber follower human individual homeowner entrepreneur investor engineer
+developer designer marketer salesperson receptionist assistant agent rep candidate applicant tenant landlord""".split())
+NAME_SKIP = {"i", "i'm", "i've", "i'll", "i'd", "ok", "okay"}
+# Fresh-viewer concerns that name a gate problem (they fail until answered); other concerns are notes.
+GATE_CONCERN = re.compile(r"\b(point\w*|refer\w*|unnamed|introduc\w*|who (?:is|are|was)|unseen|(?:never|not) (?:saw|seen|"
+                          r"said|shown|explained|named)|outside the clip|context|jumps?|jumped|topic|scheme|bigger|spreads?|"
+                          r"several ideas|more than one idea|two ideas|mid[- ]thought|unfinished|cut off|"
+                          r"the (?:one|second|third|same))\b", re.I)
+# A concern about a person the clip never introduces (a person word and an introduction word): it needs a
+# fresh_answer naming who it is (an unnamed person in the opening fails on its own, answered or not).
+PERSON_CONCERN = re.compile(r"\b(?:she|he|her|him|his|they|them|person|who)\b", re.I)
+INTRO_CONCERN = re.compile(r"unnamed|introduc|identif|\bnamed\b|\bwho (?:she|he|they|her|him|this person) (?:is|are|was)\b",
+                           re.I)
 STOP = {"the", "a", "an", "to", "of", "and", "or", "in", "on", "for", "is", "it", "you", "your", "we", "i", "that",
         "this", "with", "at", "be", "are", "was", "so", "but", "as", "do", "if", "they", "my", "our", "not"}
 
@@ -84,6 +107,7 @@ def resolve_pieces(cand: dict, words: list[dict], sents: list[dict]) -> list[dic
     for k in range(1, len(got)):
         if got[k]["i0"] <= got[k - 1]["i1"]:
             raise PieceError(f"piece {k + 1} starts before piece {k} ends: pieces play in the speaker's order")
+    got = _skip_fragments(got, words, W.fragment_words(sents))
     merged = [dict(got[0])]
     for p in got[1:]:
         if p["i0"] == merged[-1]["i1"] + 1:
@@ -94,6 +118,81 @@ def resolve_pieces(cand: dict, words: list[dict], sents: list[dict]) -> list[dic
         p["start"], p["end"] = words[p["i0"]]["s"], words[p["i1"]]["e"]
         p["cut_in"], p["cut_out"] = W.cut_points(words, p["i0"], p["i1"])
     return merged
+
+
+def _skip_fragments(got: list[dict], words: list[dict], frag: set[int]) -> list[dict]:
+    """Pieces with the FRAG slivers (left at the long video's cut points) taken out: a piece that crosses one is
+    split there, and the new part carries "frag_split" and its own why."""
+    if not frag:
+        return got
+    out = []
+    for k, p in enumerate(got, 1):
+        runs: list[list[int]] = []
+        for i in range(p["i0"], p["i1"] + 1):
+            if i in frag:
+                runs.append([])
+            elif runs and runs[-1]:
+                runs[-1][1] = i
+            else:
+                runs.append([i, i])
+        runs = [r for r in runs if r]
+        if not runs:
+            raise PieceError(f"piece {k}: holds only edit fragments (FRAG)")
+        for n, (a, b) in enumerate(runs):
+            if n == 0:
+                out.append({"i0": a, "i1": b, "why": p["why"]})
+            else:
+                skipped = " ".join(words[i]["w"] for i in range(runs[n - 1][1] + 1, a))
+                out.append({"i0": a, "i1": b, "why": f"skips the edit fragment '{skipped}' (FRAG)", "frag_split": True})
+    return out
+
+
+def unnamed_person(pieces: list[dict], words: list[dict], person_word: str = "") -> str | None:
+    """The first he/she (or they/them right at the start) in the clip's opening sentences said before the clip
+    introduces a person (a name, a word such as "a nurse" or "the customer", or the candidate's person_word)."""
+    own = {W.norm(x) for x in str(person_word or "").split() if W.norm(x)}
+    sent_start, n_sent, k = True, 0, 0
+    introduced = False
+    for p in pieces:
+        for i in range(p["i0"], p["i1"] + 1):
+            raw = words[i]["w"]
+            for tok in raw.split():
+                t = W.norm(tok)
+                base = re.sub(r"'s$", "", t)
+                base = base[:-1] if base.endswith("s") and base[:-1] in PERSON_NOUNS else base
+                if t in PERSON_PRONOUNS and not introduced:
+                    return tok.strip(".,;:!?\"'")
+                if t in PLURAL_PRONOUNS and k < 3 and not introduced:
+                    return tok.strip(".,;:!?\"'")
+                if base in PERSON_NOUNS or t in own or base in own or (
+                        tok[:1].isupper() and not sent_start and t not in NAME_SKIP and t.isalpha()):
+                    introduced = True
+                k += 1
+                sent_start = bool(W.SENTENCE_END.search(tok))
+                if sent_start:
+                    n_sent += 1
+                    if n_sent >= OPENING_SENTENCES:
+                        return None
+    return None
+
+
+def _person_concern(text: str) -> bool:
+    plain = re.sub(r"[\"'\u2018\u2019\u201c\u201d]", "", text)
+    return bool(PERSON_CONCERN.search(plain) and INTRO_CONCERN.search(plain))
+
+
+def black_in_pieces(pieces: list[dict], black: list[dict]) -> list[str]:
+    """A warning for every black stretch of the picture (from the working copy) inside a piece's cut."""
+    out = []
+    for k, p in enumerate(pieces, 1):
+        a, b = p.get("cut_in", p["start"]), p.get("cut_out", p["end"])
+        for s in black or []:
+            if s["start"] < b and s["end"] > a:
+                where = "at its start" if s["start"] <= a + 0.3 else "at its end" if s["end"] >= b - 0.3 else "inside it"
+                out.append(f"the picture is black {W.fmt_t(s['start'])} to {W.fmt_t(s['end'])} "
+                           f"({s['end'] - s['start']:.2f} s), {where} of piece {k}: move the cut past it, or add a "
+                           "caveat for the maker to hold a clear frame over it")
+    return out
 
 
 def clip_text(pieces: list[dict], words: list[dict]) -> str:
@@ -274,8 +373,12 @@ def check_candidate(c: dict, words: list[dict], sents: list[dict], settings: dic
     if dur < ln["min"] or dur > ln["max"]:
         side = f"under {ln['min']} s" if dur < ln["min"] else f"over {ln['max']} s"
         F.append(f"length: {dur:.2f} s of speech, {side} (needs {ln['min']} to {ln['max']} s)")
-    if len(pieces) > paths.MAX_PIECES:
-        F.append(f"pieces: {len(pieces)} after merging, at most {paths.MAX_PIECES}")
+    n_own = sum(1 for p in pieces if not p.get("frag_split"))
+    if n_own > paths.MAX_PIECES:
+        F.append(f"pieces: {n_own} after merging, at most {paths.MAX_PIECES}")
+    frags = [p["why"] for p in pieces if p.get("frag_split")]
+    if frags:
+        Wn.append(f"{'; '.join(frags)}: the kit cut it out, so the clip has a join there")
     for j in joins(pieces, words):
         if not j["why"]:
             F.append(f"join after piece {j['after_piece']}: no 'why' (every join is listed with its reason)")
@@ -287,20 +390,21 @@ def check_candidate(c: dict, words: list[dict], sents: list[dict], settings: dic
         if re.search(rf"(?<!\w){re.escape(ref)}(?!\w)", joined):
             F.append(f"stands alone: says '{ref}', which needs the long video")
     Wn += _pointer_warnings(joined)
-    if toks and toks[0] in W.DANGLING:
+    who = unnamed_person(pieces, words, str(c.get("person_word") or ""))
+    if who:
+        F.append(f"stands alone: '{who}' in the opening points to a person the clip has not introduced: start on "
+                 "the line that introduces them (for example the long video's setup line as piece 1), or drop the clip")
+    elif toks and toks[0] in W.DANGLING:
         Wn.append(f"opens with '{text.split()[0]}': make sure the clip names who or what it is")
     if not W.SENTENCE_END.search(text.rstrip()):
         Wn.append("does not end on a full stop: check it does not end mid-thought")
     Wn += _qualifier_near_cuts(pieces, words)
 
-    # the hook title and the payoff come from the speaker's own words
+    # the hook title is the short's own headline: its numbers are said in the clip (checked with the brief below);
+    # the payoff is the speaker's own words
     ht = str(c.get("hook_title") or "")
     if len(ht) > settings["hook"]["max_chars"]:
         F.append(f"hook_title: {len(ht)} characters, at most {settings['hook']['max_chars']}")
-    have = set(toks)
-    unsaid = [t for t in W.plain(ht) if t not in have and not re.fullmatch(r"[\d.,%$]+", t)]
-    if unsaid:
-        F.append(f"hook_title: not the speaker's words ({', '.join(unsaid)} not said in the clip)")
     pay = " ".join(W.plain(str(c.get("payoff") or "")))
     if pay and pay not in joined:
         F.append("payoff: not found word for word in the clip")
@@ -349,13 +453,27 @@ def check_candidate(c: dict, words: list[dict], sents: list[dict], settings: dic
             F.append(f"fresh viewer: reward {r}, under 3")
         concerns = [str(x).strip() for x in fv.get("concerns") or [] if str(x).strip()]
         answer = str(c.get("fresh_answer") or "").strip()
-        if fv.get("verdict") == "pass" and concerns:
+        person = [x for x in concerns if _person_concern(x)]
+        gate = [x for x in concerns if x not in person and GATE_CONCERN.search(x)]
+        notes = [x for x in concerns if x not in person and x not in gate]
+        # an unnamed person in the opening already fails above (unnamed_person), whatever the answer; later in the
+        # clip the viewer may have missed who it is: answer it by naming the person the clip introduced, or fix it
+        if fv.get("verdict") == "pass" and person:
             if answer:
-                Wn.append(f"fresh viewer passed it but noted: {'; '.join(concerns)}. Your answer: {answer}")
+                Wn.append(f"fresh viewer passed it but asked who a person is: {'; '.join(person)}. Your answer: {answer}")
             else:
-                F.append(f"fresh viewer: passed, but names a problem ({'; '.join(concerns)}): fix the clip and "
+                F.append(f"fresh viewer: a person it could not place ({'; '.join(person)}): introduce them before the "
+                         "first he, she or they and re-test, drop the clip, or write in fresh_answer who it is and "
+                         "where the clip introduces them")
+        if fv.get("verdict") == "pass" and gate:
+            if answer:
+                Wn.append(f"fresh viewer passed it but noted: {'; '.join(gate)}. Your answer: {answer}")
+            else:
+                F.append(f"fresh viewer: passed, but names a problem ({'; '.join(gate)}): fix the clip and "
                          "re-test it, or write in the candidate's fresh_answer why the gate still holds")
-        elif fv.get("verdict") == "pass" and HEDGE.search(str(fv.get("why") or "")):
+        if fv.get("verdict") == "pass" and notes:
+            Wn.append(f"fresh viewer noted (not a gate problem): {'; '.join(notes)}: judge it as a warning")
+        if fv.get("verdict") == "pass" and not concerns and HEDGE.search(str(fv.get("why") or "")):
             Wn.append(f"fresh viewer's reason reads like a reservation: \"{fv.get('why')}\": judge it as a warning")
     res["pass"] = not F
     return res
@@ -384,6 +502,22 @@ def overlap_share(a: list[dict], b: list[dict]) -> float:
             shared += max(0.0, min(p["end"], q["end"]) - max(p["start"], q["start"]))
     short = min(duration(a), duration(b)) or 1.0
     return shared / short
+
+
+def overlap_note(a: dict, b: dict) -> str:
+    """Both directions of an overlap between two check results: "70 % of C01, 40 % of C24"."""
+    shared = sum(max(0.0, min(p["end"], q["end"]) - max(p["start"], q["start"]))
+                 for p in a["pieces"] for q in b["pieces"])
+    da, db = duration(a["pieces"]) or 1.0, duration(b["pieces"]) or 1.0
+    return f"{round(100 * shared / da)} % of {a['id']}, {round(100 * shared / db)} % of {b['id']}"
+
+
+def audience_titles(results: list[dict], audience: list[str]) -> tuple[int, int]:
+    """(passing titles holding an audience word, passing titles)."""
+    words = [w.lower() for w in audience or [] if str(w).strip()]
+    titles = [str(r.get("hook_title") or "").lower() for r in results if r.get("pass")]
+    hit = sum(1 for t in titles if any(re.search(rf"\b{re.escape(w)}", t) for w in words))
+    return hit, len(titles)
 
 
 def near_copies(results: list[dict]) -> dict[str, list[str]]:
@@ -458,6 +592,7 @@ def backup_note(have: int, want: int, n_distinct: int, n_picks: int, aside: dict
     if aside:
         pairs = ", ".join(f"{a} (near copy of {b})" for a, b in sorted(aside.items()))
         first = sorted(aside.items())[0]
-        why += (f" A near copy is never a backup; these passed and can be swapped in for their twin: {pairs}, "
-                f"for example \"drop {first[1]}, use {first[0]}\".")
+        why += (f" A near copy is never a backup; these passed and are alternatives to their twin (the twin was "
+                f"kept on score, not because the other is a copy of it): {pairs}, for example "
+                f"\"drop {first[1]}, use {first[0]}\".")
     return why

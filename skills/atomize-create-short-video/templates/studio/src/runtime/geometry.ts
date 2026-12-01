@@ -404,3 +404,28 @@ export function momentOn(list: Moment[], f: number, fadeFrames: number): { cur: 
   if (i > 0 && since < fadeFrames) return { cur, prev: list[i - 1], k: clamp((since + 1) / (fadeFrames + 1), 0, 1) };
   return { cur, prev: null, k: 1 };
 }
+
+/** True while the stack's move is under way on frame f (strictly between full screen and at rest). */
+export function moving(t: Pick<ShortData, "layouts" | "fps">, f: number): boolean {
+  if (!t.layouts.length) return false;
+  const m = moveAt(t.layouts, segAt(t.layouts, f), f, t.fps);
+  return m !== null && m > 0 && m < 1;
+}
+
+/**
+ * The picture hold over the speaker on frame f (ShortData.holds), or null: its still and its opacity. A join's
+ * dissolve fades the outgoing frame out over its frames (1 - k / (n + 1)), and is a hard cut (no hold) when any
+ * of its frames falls in the stack's move; a hold over black frames stays opaque. Pure: tested.
+ */
+export function holdAt(t: Pick<ShortData, "layouts" | "fps"> & { holds?: ShortData["holds"] }, f: number): { src: string; opacity: number } | null {
+  for (const h of t.holds || []) {
+    if (f < h.from || f >= h.to) continue;
+    if (!h.fade) return { src: h.src, opacity: 1 };
+    let inMove = false;
+    for (let g = h.from - 1; g <= h.to && !inMove; g++) inMove = moving(t, g);
+    if (inMove) continue;
+    const n = h.to - h.from;
+    return { src: h.src, opacity: 1 - (f - h.from + 1) / (n + 1) };
+  }
+  return null;
+}

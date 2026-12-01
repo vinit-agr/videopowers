@@ -99,6 +99,22 @@ def working_copy(picture: Path, audio: Path, out: Path, fps: float) -> Path:
     return out
 
 
+def black_stretches(video: Path, min_s: float = 0.04) -> list[dict]:
+    """Stretches where the whole picture is black (ffmpeg blackdetect): [{"start", "end"}] in seconds. A long
+    video often has them where it showed a card the clean footage does not hold."""
+    r = subprocess.run(["ffmpeg", "-v", "info", "-nostats", "-i", str(video), "-an", "-vf",
+                        f"blackdetect=d={min_s}:pix_th=0.10", "-f", "null", "-"], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError("ffmpeg could not read the working copy for black frames")
+    return parse_blackdetect(r.stderr)
+
+
+def parse_blackdetect(log: str) -> list[dict]:
+    import re
+    return [{"start": round(float(a), 3), "end": round(float(b), 3)}
+            for a, b in re.findall(r"black_start:\s*([\d.]+)\s+black_end:\s*([\d.]+)", log)]
+
+
 # ---------------------------------------------------------------- face
 
 def _gray_frames(video: Path, w: int, h: int, every: float) -> list[bytes]:
