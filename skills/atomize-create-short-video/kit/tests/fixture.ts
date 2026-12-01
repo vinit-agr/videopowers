@@ -15,11 +15,11 @@ export const CLASSIC: Settings = { ...DEFAULT_SETTINGS, maker: { ...DEFAULT_SETT
 
 const SCRIPT: [number, string][] = [
   // [pause before, sentence] on the long video's timeline, starting at 1.0 s
-  [0, "Most teams answer only 2 in 10 calls."],
+  [0, "Most cooks salt only 2 in 10 dishes."],
   [0.2, "That costs about 300 dollars a week."],
   [1.6, "Here is the fix."],
-  [0.2, "Answer every call within 5 minutes."],
-  [0.9, "Then you keep every lead."],
+  [0.2, "Taste every dish within 5 minutes."],
+  [0.9, "Then you keep every guest."],
   [0.2, "That is all it takes."],
 ];
 
@@ -47,7 +47,7 @@ export function clipFixture(): Clip {
     const cut_in = +(start - 0.1).toFixed(3), cut_out = +(end + 0.12).toFixed(3);
     return { n, start, end, cut_in, cut_out, start_frame: Math.round(cut_in * fps), end_frame: Math.round(cut_out * fps), text: ws.map((w) => w.w).join(" ") };
   };
-  // skip the third sentence: piece 2 starts at "Answer"
+  // skip the third sentence: piece 2 starts at "Taste"
   const p2b = p2.filter((w) => !["Here", "is", "the", "fix."].includes(w.w));
   const pieces = [piece(1, p1), piece(2, p2b)];
   let clipT = 0;
@@ -62,9 +62,9 @@ export function clipFixture(): Clip {
     role: "pick",
     status: "approved",
     approved: { by: "user", date: "2026-01-01" },
-    topic: "answering calls",
-    hook_title: "Most teams answer only 2 in 10 calls",
-    payoff: "Answer every call within 5 minutes.",
+    topic: "seasoning food",
+    hook_title: "Most cooks salt only 2 in 10 dishes",
+    payoff: "Taste every dish within 5 minutes.",
     duration_s: +clipT.toFixed(2),
     fps,
     sources: { words: "", video: "", footage: "", picture: "footage", script: null, research: [] },
@@ -75,10 +75,10 @@ export function clipFixture(): Clip {
     text: words.map((w) => w.w).join(" "),
     hash: "abc123",
     brief: {
-      about: "Most calls go unanswered; answer within 5 minutes and keep the lead.",
+      about: "Most dishes go out bland; taste within 5 minutes and keep every guest.",
       key_words: ["2 in 10", "300 dollars", "5 minutes"],
-      payoff_words: ["every lead"],
-      graphic_moments: [{ words: "Answer every call ... 5 minutes", idea: "a phone with a timer that stops before 5 minutes" }],
+      payoff_words: ["every guest"],
+      graphic_moments: [{ words: "Taste every dish ... 5 minutes", idea: "a spoon with a timer that stops before 5 minutes" }],
       rule: "Make every graphic new for portrait.",
     },
     face: { x: 0.5, y: 0.42, method: "motion" },
@@ -93,9 +93,9 @@ export function writeFixture(root: string, withMedia: boolean): { sh: string; wo
   const clip = clipFixture();
   const footage = path.join(video, "footage.mp4");
   clip.sources = { ...clip.sources, words: path.join(video, "words.json"), video: footage, footage };
-  fs.mkdirSync(path.join(sh, "C01-most-teams-answer-only-2-in-10-calls"), { recursive: true });
-  fs.writeFileSync(path.join(sh, "C01-most-teams-answer-only-2-in-10-calls", "clip.json"), JSON.stringify(clip, null, 2));
-  fs.writeFileSync(path.join(sh, "C01-most-teams-answer-only-2-in-10-calls", "card.md"), `# C01: ${clip.hook_title}\n\n${clip.text}\n`);
+  fs.mkdirSync(path.join(sh, "C01-most-cooks-salt-only-2-in-10-dishes"), { recursive: true });
+  fs.writeFileSync(path.join(sh, "C01-most-cooks-salt-only-2-in-10-dishes", "clip.json"), JSON.stringify(clip, null, 2));
+  fs.writeFileSync(path.join(sh, "C01-most-cooks-salt-only-2-in-10-dishes", "card.md"), `# C01: ${clip.hook_title}\n\n${clip.text}\n`);
   fs.writeFileSync(path.join(sh, "index.md"), "# Shorts: video\n\npicks: C01\nbackups: \napproved: user 2026-01-01\n");
   fs.writeFileSync(path.join(sh, "inputs.json"), JSON.stringify({ workspace: { root: null } }));
   fs.mkdirSync(path.join(sh, "review"), { recursive: true });
@@ -103,7 +103,7 @@ export function writeFixture(root: string, withMedia: boolean): { sh: string; wo
   // a workspace with a small style package (no web fonts, so no network)
   fs.mkdirSync(path.join(ws, "design", "plain"), { recursive: true });
   fs.writeFileSync(path.join(ws, "videopowers.md"), "# workspace\n\n## Shorts\n- style package: design/plain\n- shorts settings: shorts-settings.json\n\n## Other\n- libraries: elsewhere/\n");
-  fs.writeFileSync(path.join(ws, "shorts-settings.json"), JSON.stringify({ end: { line: "Follow for more" }, hashtags: ["#calls"] }));
+  fs.writeFileSync(path.join(ws, "shorts-settings.json"), JSON.stringify({ end: { line: "Follow for more" }, hashtags: ["#cooking"] }));
   fs.writeFileSync(path.join(ws, "design", "plain", "tokens.ts"), `import type { BaseTokens } from "../../../src/design/tokens-base";
 
 export const TOKENS: BaseTokens = {

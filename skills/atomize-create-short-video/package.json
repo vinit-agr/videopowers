@@ -1,6 +1,7 @@
 {
   "name": "videopowers-atomize-create-short-video",
   "private": true,
+  "engines": { "node": ">=20", "pnpm": ">=11" },
   "type": "module",
   "scripts": {
     "mk": "tsx kit/cli.ts",

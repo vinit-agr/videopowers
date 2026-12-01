@@ -12,7 +12,7 @@ import copy
 import json
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 KIT_NAME = "atomize-extract-short-video"
 
@@ -85,7 +85,7 @@ def workspace_keys(root: Path | None) -> dict:
     """The '- name: path' lines under the '## Shorts' heading of videopowers.md that this skill reads, as absolute
     paths (the maker reads the same section). A file with no '## Shorts' heading has its key lines read wherever they
     are. Files with a default name fall back to that name at the top of the workspace."""
-    out: dict = {"root": str(root) if root else None}
+    out: dict = {"root": posix(root)}
     if root is None:
         return out
     lines = (Path(root) / "videopowers.md").read_text().splitlines()
@@ -100,9 +100,9 @@ def workspace_keys(root: Path | None) -> dict:
     for line in lines:
         m = re.match(r"^- ([a-z -]+):\s*(\S+)", line.strip())
         if m and m.group(1) in KEYS:
-            out[KEYS[m.group(1)]] = str((Path(root) / m.group(2)).resolve())
+            out[KEYS[m.group(1)]] = posix((Path(root) / m.group(2)).resolve())
     for key, name in DEFAULT_FILES.items():
-        out.setdefault(key, str(Path(root) / name))
+        out.setdefault(key, posix(Path(root) / name))
     return out
 
 
@@ -187,7 +187,7 @@ def resolve_inputs(vd: Path, flags: dict) -> dict:
     out: dict = {"layout": layout if found else "none"}
     for k in ("words", "video", "footage", "sync", "script"):
         p = path(flags.get(k)) or found.get(k)
-        out[k] = str(p) if p else None
+        out[k] = posix(p)
     if flags.get("words") or flags.get("video"):
         out["layout"] = "paths" if not found else out["layout"] + " + paths"
     research = [path(r) for r in flags.get("research") or []]
@@ -195,7 +195,7 @@ def resolve_inputs(vd: Path, flags: dict) -> dict:
         for name in ("research.md", "research"):
             if (vd / name).exists():
                 research.append(vd / name)
-    out["research"] = [str(r) for r in research if r]
+    out["research"] = [posix(r) for r in research if r]
     if not out["video"] and out["footage"]:
         out["video"] = out["footage"]
     return out
@@ -220,10 +220,13 @@ def missing_inputs(inp: dict) -> list[str]:
 # ---------------------------------------------------------------- lip sync
 
 def parse_sync(data, fps: float, duration: float | None = None) -> list[dict]:
-    """Lip-sync shifts as [{"from", "to", "shift_s", "shift_frames"}]: at timeline time t (from <= t < to)
-    show footage time t + shift_s. Accepts a list or {"shifts": [...]} / {"stretches": [...]}, items with
-    shift_frames | frames | shift_s | shift (seconds), and an optional "to" (default: the next item's from,
-    or the end). Items that only hold a measurement (offset_frames) are not fixes and are skipped."""
+    """Lip-sync shifts as [{"from", "to", "shift_s", "shift_frames", "fps"}]: at timeline time t (from <= t < to)
+    show footage time t + shift_s. shift_s is the authoritative value; shift_frames is the same shift counted at
+    "fps", the footage's own frame rate (not the short's). Accepts a list or {"shifts": [...]} / {"stretches": [...]},
+    items with shift_frames | frames (at the footage's fps) | shift_s | shift (seconds), and an optional "to"
+    (default: the next item's from, or the end). Items that only hold a measurement (offset_frames) are not fixes
+    and are skipped."""
+    fps = float(fps)
     items = data
     if isinstance(data, dict):
         items = data.get("shifts") or data.get("stretches") or data.get("sync") or []
@@ -231,17 +234,17 @@ def parse_sync(data, fps: float, duration: float | None = None) -> list[dict]:
     for it in items if isinstance(items, list) else []:
         if not isinstance(it, dict) or "from" not in it:
             continue
-        if it.get("shift_frames") is not None:
-            fr = float(it["shift_frames"])
-        elif it.get("frames") is not None:
-            fr = float(it["frames"])
-        elif it.get("shift_s") is not None:
-            fr = float(it["shift_s"]) * fps
+        if it.get("shift_s") is not None:
+            sec = float(it["shift_s"])
         elif it.get("shift") is not None:
-            fr = float(it["shift"]) * fps
+            sec = float(it["shift"])
+        elif it.get("shift_frames") is not None:
+            sec = float(it["shift_frames"]) / fps
+        elif it.get("frames") is not None:
+            sec = float(it["frames"]) / fps
         else:
             continue
-        rows.append({"from": float(it["from"]), "to": it.get("to"), "shift_frames": round(fr, 3)})
+        rows.append({"from": float(it["from"]), "to": it.get("to"), "shift_s": sec})
     rows.sort(key=lambda r: r["from"])
     end = float(duration) if duration else 1e9
     out = []
@@ -249,8 +252,8 @@ def parse_sync(data, fps: float, duration: float | None = None) -> list[dict]:
         to = r["to"]
         if to is None:
             to = rows[i + 1]["from"] if i + 1 < len(rows) else end
-        out.append({"from": round(r["from"], 3), "to": round(float(to), 3),
-                    "shift_s": round(r["shift_frames"] / fps, 4), "shift_frames": r["shift_frames"]})
+        out.append({"from": round(r["from"], 3), "to": round(float(to), 3), "shift_s": round(r["shift_s"], 4),
+                    "shift_frames": round(r["shift_s"] * fps, 3), "fps": round(fps, 3)})
     return out
 
 
@@ -271,7 +274,22 @@ def sync_spans(start: float, end: float, sync: list[dict]) -> list[tuple[float, 
 
 
 def shorts_dir(vd: Path, into: str | None) -> Path:
-    return Path(vd).resolve() / (into or "shorts")
+    """VD/<into> (default shorts). Raises ValueError unless into names a folder inside the video folder: no
+    absolute path, no drive, no '..' that leaves it, not the video folder itself."""
+    vd = Path(vd).resolve()
+    name = into or "shorts"
+    rel = Path(name)
+    if rel.is_absolute() or rel.drive or rel.root or PureWindowsPath(name).drive or name.startswith(("/", "\\")):
+        raise ValueError(f"--into must be a folder name inside the video folder, not a path: {name}")
+    sh = (vd / rel).resolve()
+    if sh == vd or vd not in sh.parents:
+        raise ValueError(f"--into must be a folder inside the video folder: {name} leaves {vd}")
+    return sh
+
+
+def posix(p) -> str | None:
+    """A path as a string with forward slashes on every system (what the kit stores and prints)."""
+    return Path(p).as_posix() if p else None
 
 
 def main(argv: list[str] | None = None) -> int:

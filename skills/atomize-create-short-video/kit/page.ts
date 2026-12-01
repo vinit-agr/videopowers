@@ -5,7 +5,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { readJson, writeJson, writeText } from "./util";
+import { readJson, relPosix, writeJson, writeText } from "./util";
 
 export type PageShort = {
   id: string;
@@ -30,7 +30,7 @@ export function buildPage(sh: string, title: string, shorts: PageShort[], credit
   const filesFile = path.join(reviewDir, "files.json");
   const files: Record<string, string> = readJson(filesFile, {} as Record<string, string>);
   const rel = (abs: string) => {
-    const r = path.relative(sh, abs).split(path.sep).join("/");
+    const r = relPosix(sh, abs);
     files[r] = abs;
     return `../${r}`;
   };

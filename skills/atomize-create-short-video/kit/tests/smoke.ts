@@ -25,7 +25,7 @@ mk("joins", sh);
 mk("plan", sh);
 const planFile = path.join(sh, "maker", "C01", "plan.json");
 const plan = JSON.parse(fs.readFileSync(planFile, "utf8"));
-plan.moments = [{ id: "g1", layout: "card", from: "Answer every call", to: "5 minutes", builds: ["5 minutes"], text: ["5 minutes"], idea: "a timer that stops before 5 minutes", named: [], media: null }];
+plan.moments = [{ id: "g1", layout: "card", from: "Taste every dish", to: "5 minutes", builds: ["5 minutes"], text: ["5 minutes"], idea: "a timer that stops before 5 minutes", named: [], media: null }];
 fs.writeFileSync(planFile, JSON.stringify(plan, null, 2));
 mk("apply", sh);
 fs.writeFileSync(path.join(sh, "maker", "studio", "src", "shorts", "C01", "graphics.tsx"), `import React from "react";

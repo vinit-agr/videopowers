@@ -15,13 +15,13 @@ const opt = { maxWords: 4, maxChars: 26, breakGap: 0.35, size: 62, weight: 800, 
 
 describe("caption pages", () => {
   it("hold at most 4 words and break at sentence ends", () => {
-    const p = paginate(words("We answered every single call that came in today. Then we stopped."), [], opt);
+    const p = paginate(words("We tasted every single dish that came out today. Then we stopped."), [], opt);
     for (const page of p) expect(page.words.length).toBeLessThanOrEqual(4);
     expect(p.some((x) => x.text.endsWith("today."))).toBe(true);
     expect(p.find((x) => x.text.includes("Then"))!.words[0].text).toBe("Then");
   });
   it("never split a number from its unit, or a ratio", () => {
-    for (const text of ["It costs them about 300 dollars a week", "Reply within the first 5 minutes or lose them", "Only 2 in 10 calls get answered at all"]) {
+    for (const text of ["It costs them about 300 dollars a week", "Taste within the first 5 minutes or lose them", "Only 2 in 10 dishes get salted at all"]) {
       const p = paginate(words(text), [], opt);
       const joined = p.map((x) => x.text);
       expect(joined.some((x) => /300 dollars|5 minutes|2 in 10/.test(x))).toBe(true);
@@ -31,7 +31,7 @@ describe("caption pages", () => {
   it("never end a page on a glue word and leave no orphan words", () => {
     const p = paginate(words("Send the form to the team in the morning and wait"), [], opt);
     for (const page of p) expect(["the", "to", "a", "in"]).not.toContain(page.words[page.words.length - 1].text);
-    const p2 = paginate(words("This is how most teams lose a lead"), [], opt);
+    const p2 = paginate(words("This is how most cooks lose a guest"), [], opt);
     expect(p2.every((x) => x.words.length >= 2)).toBe(true);
   });
   it("respect the character limit", () => {
@@ -50,8 +50,8 @@ describe("caption pages", () => {
 
 describe("highlight policy", () => {
   it("colours only the named words", () => {
-    const ws = words("Answer within 5 minutes and keep every lead");
-    const t = tones(ws, [{ words: "every lead", tone: "good" }]);
+    const ws = words("Taste within 5 minutes and keep every guest");
+    const t = tones(ws, [{ words: "every guest", tone: "good" }]);
     expect(t.filter(Boolean).length).toBe(2);
     expect(t[6]).toBe("good");
   });
@@ -62,7 +62,7 @@ describe("highlight policy", () => {
     expect(tones(ws, [{ words: "300 dollars", tone: "bad" }]).filter((x) => x === "bad").length).toBe(2);
   });
   it("flags a good-coloured loss on finished pages", () => {
-    const p = paginate(words("we missed calls"), [], opt);
+    const p = paginate(words("we missed trains"), [], opt);
     p[0].words.forEach((w) => (w.tone = "good"));
     expect(pageProblems(p, opt).some((x) => /cost or loss/.test(x.problem))).toBe(true);
   });
@@ -79,9 +79,9 @@ describe("SRT", () => {
 describe("hook lines", () => {
   it("stay on one line when they fit, else balance two lines without splitting a number group", () => {
     expect(titleLines("Short hook", 62, 900)).toEqual(["Short hook"]);
-    const l = titleLines("Most teams answer only 2 in 10 calls", 62, 640);
+    const l = titleLines("Most cooks salt only 2 in 10 dishes", 62, 640);
     expect(l.length).toBe(2);
-    expect(l.some((x) => x.includes("2 in 10 calls"))).toBe(true);
+    expect(l.some((x) => x.includes("2 in 10 dishes"))).toBe(true);
     expect(l[0].endsWith(" the")).toBe(false);
   });
 });
@@ -91,9 +91,9 @@ describe("caption pages never need a forced apply", () => {
   it("re-pack a phrase when the glue word cannot simply move (narrow pages)", () => {
     const lines = [
       "Take last month and count the number of website visitors you had",
-      "The sales team booked only about 38% of new callers in that month",
-      "They all ring at the same time and all at the front desk",
-      "Talk to your partners and your front desk about how many calls they miss",
+      "The bike shop sold only about 38% of new models in that month",
+      "They all ripen at the same time and all in the same bed",
+      "Talk to your neighbours and your garden club about how many seeds they lose",
     ];
     for (const text of lines) {
       for (const maxChars of [18, 20, 22, 24, 26]) {
@@ -108,7 +108,7 @@ describe("caption pages never need a forced apply", () => {
     }
   });
   it("keep a glue word with what follows even across a pause", () => {
-    const p = paginate(words("We booked about 38% of the callers", { 4: 0.6 }), [], opt);
+    const p = paginate(words("We sold about 38% of the bikes", { 4: 0.6 }), [], opt);
     expect(glueEnds(p)).toEqual([]);
   });
 });
@@ -122,8 +122,8 @@ describe("caption case", () => {
     expect(p.some((x) => x.text.startsWith("Then"))).toBe(true);
   });
   it("capitalises a piece that starts mid-sentence", () => {
-    const ws = words("we answer calls and the average rate drops");
+    const ws = words("we salt dishes and the average rate drops");
     const out = sentenceCase(ws, [ws[4].from]);
-    expect(out.map((w) => w.w).join(" ")).toBe("We answer calls and The average rate drops");
+    expect(out.map((w) => w.w).join(" ")).toBe("We salt dishes and The average rate drops");
   });
 });

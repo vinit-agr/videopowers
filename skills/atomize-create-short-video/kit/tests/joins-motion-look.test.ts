@@ -224,16 +224,16 @@ describe("hook titles and tones", () => {
     video: { src: "v.mp4", w: 1280, h: 720 }, publicPath: (f) => f, fileExists: () => true,
   }).problems.map((p) => `${p.level}: ${p.what}`).join("\n");
   it("lets the title be the short's own headline: plain words and audience words pass, unsaid names and numbers do not", () => {
-    expect(run({ text: "Why missed calls cost clinics leads", accent: "" }, ["clinics"])).not.toMatch(/hook: names/);
-    expect(run({ text: "Why Acme teams miss calls", accent: "" })).toMatch(/hook: names the clip never says: Acme/);
-    expect(run({ text: "Why Acme teams miss calls", accent: "" }, ["Acme"])).not.toMatch(/hook: names/);
-    expect(run({ text: "Teams answer only 3 in 10 calls", accent: "" })).toMatch(/error: hook: the number 3/);
+    expect(run({ text: "Why missed rides cost cyclists races", accent: "" }, ["cyclists"])).not.toMatch(/hook: names/);
+    expect(run({ text: "Why Acme cooks skip salt", accent: "" })).toMatch(/hook: names the clip never says: Acme/);
+    expect(run({ text: "Why Acme cooks skip salt", accent: "" }, ["Acme"])).not.toMatch(/hook: names/);
+    expect(run({ text: "Cooks salt only 3 in 10 dishes", accent: "" })).toMatch(/error: hook: the number 3/);
     expect(unsaidNames("Pain-free: Why NASA calls", new Set(), new Set())).toEqual(["NASA"]);
   });
   it("lights only a short good part of the title", () => {
-    expect(run({ text: "Keep every lead", accent: "Keep every lead" })).toMatch(/lights most of the title/);
-    expect(run({ text: "Answer fast and keep every lead", accent: "every lead" })).not.toMatch(/lights most/);
-    expect(propose({ ...clip, hook_title: "every lead" }, CLASSIC, look).hook.accent).toBe("");
+    expect(run({ text: "Keep every guest", accent: "Keep every guest" })).toMatch(/lights most of the title/);
+    expect(run({ text: "Taste fast and keep every guest", accent: "every guest" })).not.toMatch(/lights most/);
+    expect(propose({ ...clip, hook_title: "every guest" }, CLASSIC, look).hook.accent).toBe("");
   });
   it("never proposes the good colour for a negated phrase, and a label's tone comes from its own words", () => {
     const ws = "You are not set up to win here.".split(" ").map((w) => ({ w }));

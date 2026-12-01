@@ -31,18 +31,36 @@ export function probe(file: string): Probe {
 
 let ENCODER: string | null = null;
 
-/** H.264 encoder arguments: libx264 when this ffmpeg has it, else a hardware or other H.264 encoder. */
+/** The H.264 encoders tried, in order: libx264, then the hardware ones (Mac, NVIDIA, Intel), then libopenh264. */
+export const H264_ENCODERS = ["libx264", "h264_videotoolbox", "h264_nvenc", "h264_qsv", "libopenh264"] as const;
+
+/** The first H.264 encoder in `names` (ffmpeg -encoders), or null. Never another codec. Pure: tested. */
+export function pickEncoder(names: Set<string>): string | null {
+  return H264_ENCODERS.find((e) => names.has(e)) ?? null;
+}
+
+/** The arguments for one H.264 encoder at a quality. Pure: tested. */
+export function encoderArgs(enc: string, quality: "master" | "draft" | "sheet"): string[] {
+  const rate = quality === "master" ? "40M" : quality === "draft" ? "6M" : "2M";
+  // the cut is an intermediate: near-transparent quality (crf 12, a slower preset) so the render loses nothing visible
+  if (enc === "libx264") return quality === "master" ? ["-c:v", "libx264", "-preset", "medium", "-crf", "12"] : ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"];
+  if (enc === "h264_nvenc") return ["-c:v", "h264_nvenc", "-preset", "p5", "-b:v", rate, "-pix_fmt", "yuv420p"];
+  // QSV takes nv12 frames from memory and uploads them itself
+  if (enc === "h264_qsv") return ["-c:v", "h264_qsv", "-b:v", rate, "-pix_fmt", "nv12"];
+  return ["-c:v", enc, "-b:v", rate, "-pix_fmt", "yuv420p"];
+}
+
+/** H.264 encoder arguments: libx264 when this ffmpeg has it, else a hardware H.264 encoder, else libopenh264; stops when there is none. */
 export function h264(quality: "master" | "draft" | "sheet"): string[] {
   if (!ENCODER) {
     const r = run("ffmpeg", ["-hide_banner", "-encoders"]);
     const names = new Set(r.stdout.split("\n").filter((l) => l.startsWith(" V")).map((l) => l.trim().split(/\s+/)[1]));
-    ENCODER = ["libx264", "h264_videotoolbox", "libopenh264", "h264_nvenc", "h264_qsv", "h264_vaapi"].find((e) => names.has(e)) ?? "mpeg4";
+    ENCODER = pickEncoder(names);
+    if (!ENCODER) {
+      throw new Error(`this ffmpeg has no H.264 encoder (tried ${H264_ENCODERS.join(", ")}): install an ffmpeg built with libx264 (most package managers' ffmpeg has it)`);
+    }
   }
-  const rate = quality === "master" ? "40M" : quality === "draft" ? "6M" : "2M";
-  // the cut is an intermediate: near-transparent quality (crf 12, a slower preset) so the render loses nothing visible
-  if (ENCODER === "libx264") return quality === "master" ? ["-c:v", "libx264", "-preset", "medium", "-crf", "12"] : ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"];
-  if (ENCODER === "mpeg4") return ["-c:v", "mpeg4", "-q:v", "2"];
-  return ["-c:v", ENCODER, "-b:v", rate];
+  return encoderArgs(ENCODER, quality);
 }
 
 export function encoderName(): string {
@@ -328,7 +346,7 @@ export function hexToRgb(hex: string): [number, number, number] {
 
 /**
  * The sides of a region the drawing touches: ink in the outermost `band` columns or rows. A graphic box clips
- * its content, so ink on its edge means text or a shape ran past it and was cut off ("The walk-ins" losing its
+ * its content, so ink on its edge means text or a shape ran past it and was cut off ("The side dishes" losing its
  * last letters). Pure, on an RGB buffer: tested.
  */
 export function edgesTouchedOf(buf: Uint8Array, w: number, h: number, bg: [number, number, number], band = 1, minPx = 3): string[] {

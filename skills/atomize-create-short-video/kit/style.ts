@@ -53,6 +53,38 @@ export function installStyle(studio: string, pkg: string | null): StyleInfo {
   return { name, source: pkg, neutral: false, fonts, assets, extras, parts, icons };
 }
 
+/**
+ * The @remotion versions a style package was written against that differ from the studio's: from the nearest
+ * package.json at or up to two folders above the package (a package made in a video's Remotion project sits
+ * there), its `remotion` and `@remotion/*` entries. Its fonts.ts runs on the studio's versions, so a different one
+ * deserves a look at the look sheet. Empty when they match or nothing says.
+ */
+export function remotionMismatch(pkg: string, studio: string): string[] {
+  const deps = (f: string): Record<string, string> => {
+    try {
+      const j = JSON.parse(fs.readFileSync(f, "utf8"));
+      return { ...(j.dependencies || {}), ...(j.devDependencies || {}) };
+    } catch {
+      return {};
+    }
+  };
+  const mine = deps(path.join(studio, "package.json"));
+  let dir = path.resolve(pkg);
+  for (let up = 0; up <= 2; up++, dir = path.dirname(dir)) {
+    const f = path.join(dir, "package.json");
+    if (!fs.existsSync(f)) continue;
+    return remotionDiff(deps(f), mine).map((d) => `${d} (${f})`);
+  }
+  return [];
+}
+
+/** `name: theirs, studio mine` for each remotion package both list with different versions. Pure: tested. */
+export function remotionDiff(theirs: Record<string, string>, mine: Record<string, string>): string[] {
+  const clean = (v: string) => v.replace(/^[\^~=v]+/, "");
+  return Object.keys(theirs).filter((n) => (n === "remotion" || n.startsWith("@remotion/")) && mine[n] && clean(theirs[n]) !== clean(mine[n]))
+    .map((n) => `${n} ${theirs[n]}, the studio has ${mine[n]}`);
+}
+
 /** The names a module exports (`export const|let|function|class NAME`, and `export { a, b as c }`). Pure: tested. */
 export function exportNames(src: string): string[] {
   const out = [...src.matchAll(/export\s+(?:const|let|var|function\*?|class|async\s+function)\s+([A-Za-z_$][\w$]*)/g)].map((m) => m[1]);

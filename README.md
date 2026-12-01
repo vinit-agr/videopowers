@@ -97,6 +97,11 @@ own private workspace.
 
 ### Short videos: two stages, two stops
 
+Not the same as the micro content skills above: `atomize-extract` and
+`atomize-create` make text (LinkedIn posts, a newsletter article and their
+images); the `-short-video` skills make vertical video files (1080x1920 MP4s)
+and read their own `## Shorts` workspace section, not `## Atomize`.
+
 - **`atomize-extract-short-video`** maps every sentence of the long video and
   finds clips of 30 to 90 seconds that a stranger can follow: no pointer to
   something unseen, every person introduced before a pronoun, the speaker's
@@ -112,8 +117,11 @@ own private workspace.
   picked). It stops at a stills sheet for your OK, renders 720p drafts that
   pass automatic checks and a fresh review, then the 1080x1920 finals with a
   captions file and post texts for each platform.
-- Needs Python 3.10+, Node.js 20+ with pnpm, and ffmpeg. Every render runs on
-  your own machine. Remotion has its own license: free for individuals and
+- Needs Python 3.10+, Node.js 20+ with pnpm 11 or newer, and ffmpeg (with an
+  H.264 encoder, such as libx264). Every render runs on your own machine. Each
+  video's Remotion studio installs from a lockfile; pnpm's global store
+  hard-links the packages, so only the first install downloads them (about
+  500 MB). Remotion has its own license: free for individuals and
   small companies, a company license above that
   ([remotion.dev/license](https://www.remotion.dev/license)).
 

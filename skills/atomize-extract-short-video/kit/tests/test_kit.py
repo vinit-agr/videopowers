@@ -239,12 +239,22 @@ class SyncTest(unittest.TestCase):
     def test_shapes(self):
         shifts = {"shifts": [{"from": 10.0, "shift": 0.3667, "frames": 11}, {"from": 20.0, "shift": 0.3, "frames": 9}]}
         got = paths.parse_sync(shifts, 30, 50)
-        self.assertEqual(got[0], {"from": 10.0, "to": 20.0, "shift_s": round(11 / 30, 4), "shift_frames": 11.0})
+        self.assertEqual(got[0], {"from": 10.0, "to": 20.0, "shift_s": 0.3667, "shift_frames": 11.001, "fps": 30.0})
         self.assertEqual(got[1]["to"], 50.0)
         lst = [{"from": 1, "to": 2, "shift_s": 0.1}]
         self.assertEqual(paths.parse_sync(lst, 30)[0]["shift_frames"], 3.0)
         measured = {"stretches": [{"from": 0, "to": 5, "offset_frames": 4}]}
         self.assertEqual(paths.parse_sync(measured, 30), [])
+
+    def test_seconds_are_authoritative_and_fps_recorded(self):
+        """shift_s is the same shift whatever the footage's frame rate; shift_frames is counted at the recorded fps."""
+        at60 = paths.parse_sync([{"from": 0, "to": 5, "shift_frames": 12}], 60)[0]
+        self.assertEqual((at60["shift_s"], at60["shift_frames"], at60["fps"]), (0.2, 12.0, 60.0))
+        at25 = paths.parse_sync([{"from": 0, "to": 5, "shift_s": 0.2}], 25)[0]
+        self.assertEqual((at25["shift_s"], at25["shift_frames"], at25["fps"]), (0.2, 5.0, 25.0))
+        both = paths.parse_sync([{"from": 0, "shift_s": 0.1, "shift_frames": 99}], 30)[0]
+        self.assertEqual((both["shift_s"], both["shift_frames"]), (0.1, 3.0))
+        self.assertEqual(paths.sync_spans(0, 5, [at60]), [(0, 5, 0.2)])
 
     def test_spans(self):
         sync = [{"from": 10.0, "to": 20.0, "shift_s": 0.3, "shift_frames": 9}]
@@ -275,6 +285,26 @@ class PathsTest(unittest.TestCase):
         s = paths.load_settings(keys)
         self.assertEqual(s["clips"]["max"], 3)
         self.assertEqual(s["length_s"]["max"], 90)
+
+    def test_paths_use_forward_slashes(self):
+        vd = fixture.make_video_folder(self.tmp, video=False)
+        (vd / "source" / "final-cut.mp4").write_bytes(b"x")
+        inp = paths.resolve_inputs(vd, {"research": ["source/script.md"]})
+        keys = paths.workspace_keys(paths.find_workspace(vd))
+        stored = [v for v in [*inp.values(), *inp["research"], *keys.values()] if isinstance(v, str)]
+        self.assertTrue(stored)
+        self.assertFalse([v for v in stored if "\\" in v], stored)
+        self.assertEqual(paths.posix(Path("a") / "b" / "c.mp4"), "a/b/c.mp4")
+        self.assertIsNone(paths.posix(None))
+
+    def test_into_stays_inside_the_video_folder(self):
+        vd = self.tmp / "v"
+        vd.mkdir()
+        self.assertEqual(paths.shorts_dir(vd, None), (vd / "shorts").resolve())
+        self.assertEqual(paths.shorts_dir(vd, "shorts-v2"), (vd / "shorts-v2").resolve())
+        for bad in (str(self.tmp / "elsewhere"), "..", "../x", "shorts/../../x", ".", "shorts/..", "C:\\x", "/x"):
+            with self.assertRaises(ValueError, msg=bad):
+                paths.shorts_dir(vd, bad)
 
     def test_mg_layout_and_flags(self):
         vd = self.tmp / "v"
@@ -531,18 +561,18 @@ class TestRunFixes(unittest.TestCase):
 
     def test_word_fix_helpers(self):
         words = [{"w": "about", "s": 0.0, "e": 0.3}, {"w": "200", "s": 0.4, "e": 0.8},
-                 {"w": "call", "s": 1.0, "e": 1.2}, {"w": "All.", "s": 1.2, "e": 1.5}]
-        hits = W.find_phrase(words, "call All")
+                 {"w": "sauce", "s": 1.0, "e": 1.2}, {"w": "Pan.", "s": 1.2, "e": 1.5}]
+        hits = W.find_phrase(words, "sauce Pan")
         self.assertEqual(hits, [(2, 3)])
-        fixed = W.apply_fix(words, 2, 3, "caller")
-        self.assertEqual([w["w"] for w in fixed], ["about", "200", "caller."])
+        fixed = W.apply_fix(words, 2, 3, "saucepan")
+        self.assertEqual([w["w"] for w in fixed], ["about", "200", "saucepan."])
         self.assertEqual((fixed[2]["s"], fixed[2]["e"]), (1.0, 1.5))
         fixed = W.apply_fix(fixed, 1, 1, "2 in 100")
         self.assertEqual(fixed[1]["w"], "2 in 100")
         self.assertEqual(len(fixed), 3)
         self.assertEqual(W.find_phrase(fixed, "2 in 100"), [(1, 1)])
-        self.assertEqual(W.fix_location(fixed, {"at": 1.0, "old": "caller"}), (2, 2))
-        self.assertIsNone(W.fix_location(fixed, {"at": 9.0, "old": "caller"}))
+        self.assertEqual(W.fix_location(fixed, {"at": 1.0, "old": "saucepan"}), (2, 2))
+        self.assertIsNone(W.fix_location(fixed, {"at": 9.0, "old": "saucepan"}))
 
     def test_fix_caveats(self):
         p = CL.resolve_pieces(self.cands[0], self.words, self.sents)
@@ -556,10 +586,10 @@ class TestRunFixes(unittest.TestCase):
         self.assertEqual(cav[1], "the speaker coughs at the end")
 
     def test_display_text_joins_hyphen_tokens(self):
-        self.assertEqual(W.display_text(["the", "front", "-end", "desk", "-", "ok"]), "the front-end desk - ok")
-        cw = [{"w": w, "clip_s": i * 0.4, "clip_e": i * 0.4 + 0.3} for i, w in enumerate("the walk -ins come".split())]
+        self.assertEqual(W.display_text(["the", "rear", "-wheel", "brake", "-", "ok"]), "the rear-wheel brake - ok")
+        cw = [{"w": w, "clip_s": i * 0.4, "clip_e": i * 0.4 + 0.3} for i, w in enumerate("the self -seeded ones".split())]
         texts = [c["text"] for c in media.caption_chunks(cw, 2)]
-        self.assertTrue(any("walk-ins" in t for t in texts), texts)
+        self.assertTrue(any("self-seeded" in t for t in texts), texts)
 
     def test_backup_note_names_near_copies(self):
         alt = dict(self.cands[1], id="C06", pieces=["S011-S014"], payoff="keeps the edge straight")
@@ -581,10 +611,10 @@ class TestRunFixes(unittest.TestCase):
         self.assertIn("drop C07, use C08", note)
 
     def test_words_with_cuts_on_card_and_page(self):
-        c = {"id": "C01", "pieces": [{"n": 1, "start": 0, "end": 1, "text": "the front -end desk."},
+        c = {"id": "C01", "pieces": [{"n": 1, "start": 0, "end": 1, "text": "the rear -wheel brake."},
                                      {"n": 2, "start": 5, "end": 6, "text": "It works."}],
              "caveats": ["word fix at 0:01.00 in the clip: check it by ear"], "text": "x"}
-        self.assertEqual(R.words_with_cuts(c), "the front-end desk. [cut] It works.")
+        self.assertEqual(R.words_with_cuts(c), "the rear-wheel brake. [cut] It works.")
         card = R.card_md(c)
         self.assertIn("[cut] It works.", card)
         self.assertIn("check it by ear", card)
@@ -632,9 +662,9 @@ class SecondTestFixes(unittest.TestCase):
         self.assertTrue(paths.resolve_inputs(vd, {})["video"].endswith("renders/v2/final/edit_4k.mp4"))
 
     def frag_state(self):
-        words = fixture.make_words(["We sent a long form to every visitor who asked.", "Nobody ever called them back."])
+        words = fixture.make_words(["We gave a seed packet to every neighbour who asked.", "Nobody ever planted them."])
         cut = next(i for i, w in enumerate(words) if w["w"] == "asked.")
-        frag = {"w": "form.", "s": words[cut]["e"] + 0.05, "e": words[cut]["e"] + 0.13}
+        frag = {"w": "packet.", "s": words[cut]["e"] + 0.05, "e": words[cut]["e"] + 0.13}
         words = words[:cut + 1] + [frag] + words[cut + 1:]
         return words, W.sentences(words)
 
@@ -644,12 +674,12 @@ class SecondTestFixes(unittest.TestCase):
         self.assertIn("FRAG = a sliver", W.sentences_md(sents))
         p = CL.resolve_pieces({"pieces": ["S001-S003"]}, words, sents)
         self.assertEqual(len(p), 2)
-        self.assertNotIn("form.", CL.clip_text(p, words))
-        self.assertIn("'form.'", p[1]["why"])
+        self.assertNotIn("packet.", CL.clip_text(p, words))
+        self.assertIn("'packet.'", p[1]["why"])
         self.assertTrue(p[1]["frag_split"])
         with self.assertRaises(CL.PieceError):
             CL.resolve_pieces({"pieces": ["S002"]}, words, sents)
-        c = {"id": "C01", "topic": "t", "hook_title": "Nobody called them back", "payoff": "Nobody ever called them back.",
+        c = {"id": "C01", "topic": "t", "hook_title": "Nobody planted them", "payoff": "Nobody ever planted them.",
              "why_alone": "x", "brief": {"about": "x"}, "pieces": ["S001-S003"]}
         r = CL.check_candidate(c, words, sents, paths.merge(SETTINGS, {"length_s": {"min": 1}}), {})
         self.assertTrue(any("edit fragment" in w for w in r["warnings"]), r["warnings"])
@@ -664,13 +694,13 @@ class SecondTestFixes(unittest.TestCase):
 
     def test_unnamed_person_in_the_opening_fails(self):
         rest = ["Number one, she can ask about the price.", "That is the first thing to get right."]
-        r = self.person_check(["Here are the seven things every chat should give her."] + rest)
+        r = self.person_check(["Here are the seven things every kitchen should give her."] + rest)
         self.assertTrue(any("'her' in the opening" in f for f in r["fails"]), r["fails"])
-        r = self.person_check(["A nurse is on your website late at night.", "Here are seven things to give her."] + rest)
+        r = self.person_check(["A cook is in the kitchen late at night.", "Here are seven things to give her."] + rest)
         self.assertFalse(any("in the opening" in f for f in r["fails"]), r["fails"])
-        r = self.person_check(["They never call back after the first form.", "Here are seven fixes."] + rest)
+        r = self.person_check(["They never come back after the first ride.", "Here are seven fixes."] + rest)
         self.assertTrue(any("'They' in the opening" in f for f in r["fails"]), r["fails"])
-        r = self.person_check(["When Maria opens the site at night, she sees a form.", "Here are seven fixes."] + rest)
+        r = self.person_check(["When Maria opens the shed at night, she sees a mess.", "Here are seven fixes."] + rest)
         self.assertFalse(any("in the opening" in f for f in r["fails"]), r["fails"])
         r = self.person_check(["The plumber shows up and he quotes twice.", "Here are seven fixes."] + rest)
         self.assertTrue(any("in the opening" in f for f in r["fails"]))
@@ -678,7 +708,7 @@ class SecondTestFixes(unittest.TestCase):
                               person_word="plumber")
         self.assertFalse(any("in the opening" in f for f in r["fails"]), r["fails"])
         # past the opening sentences a pronoun is the gate's judgment, not the kit's
-        r = self.person_check(["Forms lose leads at night.", "Calls lose them too.", "Then she leaves."])
+        r = self.person_check(["Hills slow riders at night.", "Wind slows them too.", "Then she stops."])
         self.assertFalse(any("in the opening" in f for f in r["fails"]), r["fails"])
 
     def test_fresh_viewer_concern_kinds(self):
@@ -702,8 +732,8 @@ class SecondTestFixes(unittest.TestCase):
         self.assertTrue(any("names a problem" in f for f in r["fails"]))
 
     def test_audience_titles(self):
-        res = [{"pass": True, "hook_title": t} for t in ("Why clinics lose calls", "Forms at night", "A clinic's form")]
-        self.assertEqual(CL.audience_titles(res, ["clinic"]), (2, 3))
+        res = [{"pass": True, "hook_title": t} for t in ("Why cyclists lose speed", "Hills at night", "A cyclist's hill")]
+        self.assertEqual(CL.audience_titles(res, ["cyclist"]), (2, 3))
         self.assertEqual(CL.audience_titles(res, []), (0, 3))
         self.assertEqual(paths.load_settings({})["hook"]["audience_words"], [])
         tpl = json.loads((KIT.parent / "templates" / "shorts-settings.json").read_text())
@@ -758,6 +788,17 @@ class FlowTest(unittest.TestCase):
             sh = vd / "shorts-test"
             self.assertEqual(R.read_json(sh / "black.json")["stretches"], [])
             self.assertEqual(finder.main(["prepare", str(vd), "--into", "shorts", "--test"]), 1)
+            self.assertEqual(finder.main(["prepare", str(vd), "--into", "./shorts", "--test"]), 1)
+            # --into must name a folder inside the video folder, even an empty one that already exists
+            outside = Path(tmp) / "outside"
+            outside.mkdir()
+            for bad in (str(outside), "../outside", "shorts-x/../../outside"):
+                self.assertEqual(finder.main(["prepare", str(vd), "--into", bad]), 1, bad)
+            self.assertEqual(list(outside.iterdir()), [])
+            foreign = vd / "notes"
+            foreign.mkdir()
+            (foreign / "mine.txt").write_text("x")
+            self.assertEqual(finder.main(["prepare", str(vd), "--into", "notes"]), 1)  # not made by this kit
             self.assertEqual(finder.main(["sentences", str(sh)]), 0)
             # words: word@time lines; fix: one word heard as two, recorded and carried as a caveat
             out = io.StringIO()

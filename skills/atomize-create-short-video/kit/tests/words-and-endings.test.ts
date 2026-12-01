@@ -29,10 +29,10 @@ const opt = { maxWords: 4, maxChars: 26, breakGap: 0.35, size: 62, weight: 800, 
 
 describe("hyphen words split by the transcript", () => {
   it("joins them on the caption page and in the captions file", () => {
-    const p = paginate(words("The front -end desk handles the walk -ins and the follow- up calls."), [], opt);
+    const p = paginate(words("The front -end crew handles the drop -ins and the follow- up rides."), [], opt);
     const all = p.map((x) => x.text).join(" | ");
     expect(all).toContain("front-end");
-    expect(all).toContain("walk-ins");
+    expect(all).toContain("drop-ins");
     expect(all).toContain("follow-up");
     expect(all).not.toMatch(/ -|- /);
     const file = srt(p, 30);
@@ -40,9 +40,9 @@ describe("hyphen words split by the transcript", () => {
     expect(file).not.toContain("front -end");
   });
   it("keeps the joined word's times from both halves", () => {
-    const j = joinSplitWords(words("walk -ins"));
+    const j = joinSplitWords(words("drop -ins"));
     expect(j.length).toBe(1);
-    expect(j[0].w).toBe("walk-ins");
+    expect(j[0].w).toBe("drop-ins");
     expect(j[0].from).toBe(0);
     expect(j[0].to).toBeGreaterThan(9);
   });
@@ -76,32 +76,32 @@ describe("a number stays with the word it counts", () => {
 
 describe("the bad-news rule", () => {
   it("does not flag a weak word on its own", () => {
-    expect(badNews("A voice agent can pick up the call when your team is busy.")).toBe(false);
+    expect(badNews("A neighbour can water the plants when your team is busy.")).toBe(false);
     expect(badNews("Our calendar is full.")).toBe(false);
   });
   it("flags a weak word in a bad-news phrase, and a loss or a miss", () => {
     expect(badNews("You are full for weeks.")).toBe(true);
     expect(badNews("The line is busy for hours.")).toBe(true);
-    expect(badNews("They answer only about 38% of calls.")).toBe(true);
-    expect(badNews("Half the calls are missed.")).toBe(true);
-    expect(badNews("The call goes to voicemail.")).toBe(true);
+    expect(badNews("They sell only about 38% of bikes.")).toBe(true);
+    expect(badNews("Half the trains are missed.")).toBe(true);
+    expect(badNews("The ride goes to waste.")).toBe(true);
   });
 });
 
 describe("long speaker stretch suggestions", () => {
-  const text = "So fix that first. Open more first delivery slots, increase warehouse capacity or keep a short list of partners you can send people to. And number three, this is the one that most people don't think about. An AI agent can book the call for you.";
+  const text = "So fix that first. Open more first delivery slots, increase warehouse capacity or keep a short list of partners you can send people to. And number three, this is the one that most people don't think about. A good map can plan the route for you.";
   const ws = text.split(" ").map((w, i) => ({ w, from: i * 15 }));
   it("names concrete phrases from a spoken list, not number words or short names", () => {
     const got = longSpeakerStretches([{ layout: "speaker", from: 0, to: 20 * 30 }], ws, 30)[0].concrete;
-    for (const bad of ["three", "one", "AI", "number three"]) expect(got).not.toContain(bad);
+    for (const bad of ["three", "one", "map", "number three"]) expect(got).not.toContain(bad);
     expect(got).toContain("delivery slots");
     expect(got).toContain("warehouse capacity");
     expect(got).toContain("short list of partners");
   });
   it("puts list items first", () => {
-    const p = concretePhrases("The phone system was old. We fixed the intake form, the call routing and the follow up.".split(" ").map((w) => ({ w })));
-    expect(p.slice(0, 2)).toEqual(["intake form", "call routing"]);
-    expect(p).toContain("phone system");
+    const p = concretePhrases("The bike frame was old. We fixed the brake cable, the gear shifter and the back wheel.".split(" ").map((w) => ({ w })));
+    expect(p.slice(0, 2)).toEqual(["brake cable", "gear shifter"]);
+    expect(p).toContain("bike frame");
   });
 });
 

@@ -4,6 +4,7 @@ import { balanceResult, openFrames, openResult } from "../checks";
 import { keyFrames, layoutReport } from "../sheet";
 import { libraryFolders } from "../workspace";
 import { occupancyOf } from "../media";
+import { relPosix, toPosix } from "../util";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -93,8 +94,10 @@ describe("libraries file", () => {
       "# Libraries", "", "- Sound effects: assets/sfx", "- `media/broll/` (b-roll)", "| what | folder |", "|---|---|",
       "| local | local |", "- missing/folder", "",
     ].join("\n"));
-    const got = libraryFolders(file, root).map((p) => path.relative(root, p));
+    const got = libraryFolders(file, root).map((p) => relPosix(root, p));
     expect(got).toEqual(["assets/sfx", "media/broll", "notes/local"]);
+    // Windows separators become "/" in every stored or printed relative path
+    expect(toPosix("assets\\sfx\\hit.wav", "\\")).toBe("assets/sfx/hit.wav");
     expect(libraryFolders(path.join(root, "media"), root)).toEqual([path.join(root, "media")]);
     fs.rmSync(root, { recursive: true, force: true });
   });

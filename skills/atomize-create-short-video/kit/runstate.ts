@@ -73,6 +73,35 @@ export function reviewsSince(names: string[], base: number): string[] {
 }
 
 /**
+ * Which run a command acts on: --test the test run, else the real run (maker/). With no --test and only a test
+ * run, that one; with both, the real run and a note that the test run needs --test. Pure: tested.
+ */
+export function pickRun(test: boolean | undefined, real: boolean, testRun: boolean): { test: boolean | null; note?: string } {
+  if (test !== undefined) return { test: (test ? testRun : real) ? test : null };
+  if (real) return { test: false, ...(testRun ? { note: "note: a test run exists too (maker-test/): this acts on the real run; pass --test for the test run" } : {}) };
+  return { test: testRun ? true : null };
+}
+
+/**
+ * Whether a background draft run is still going: its pid is alive and its log does not end with "draft run
+ * finished" (a run that ended, even with an error, says so; its pid may since belong to another process).
+ */
+export function runIsLive(pid: number, log: string, isAlive: (pid: number) => boolean = pidAlive): boolean {
+  if (!Number.isFinite(pid) || pid <= 0) return false;
+  if (/draft run finished[^\n]*\s*$/.test(log)) return false;
+  return isAlive(pid);
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/**
  * Moves a non-empty log aside before a new run writes it (`draft-run.log` -> `draft-run-<time>.log`, the time it
  * was last written), so an earlier run's log is never lost. Returns the new name, or null when there was nothing to keep.
  */

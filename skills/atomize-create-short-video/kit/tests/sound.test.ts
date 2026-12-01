@@ -14,6 +14,7 @@ import {
 import { DEFAULT_SETTINGS, libraryEntries, libraryKind, loadSettings, Settings } from "../workspace";
 import { clipFixture, CLASSIC } from "./fixture";
 import { findLongAudio } from "../sound";
+import { relPosix } from "../util";
 
 const fps = 30;
 const music = (o: Partial<Music> = {}): Music => ({
@@ -165,7 +166,7 @@ describe("plans with music and sound effects", () => {
   });
   const base = (): Plan => ({
     ...propose(clip, settings, look), end: { mode: "cta", line: "Follow" },
-    moments: [{ id: "g1", layout: "card", from: "Answer every call", to: "5 minutes", builds: ["5 minutes"], text: ["5 minutes"], idea: "a timer" }],
+    moments: [{ id: "g1", layout: "card", from: "Taste every dish", to: "5 minutes", builds: ["5 minutes"], text: ["5 minutes"], idea: "a timer" }],
     music: { file: "cue.m4a", source: "long-video", start_s: 1, mood: "warm", credit: "own" },
   });
   const errs = (p: Plan) => run(p).problems.filter((x) => x.level === "error").map((x) => x.what).join("\n");
@@ -205,8 +206,8 @@ describe("plans with music and sound effects", () => {
     // -14 speech, -28 under, the file's loudest 400 ms at -10: -32 dB
     expect(20 * Math.log10(data.sfx[0].volume)).toBeCloseTo(-32, 1);
     expect(errs({ ...base(), sfx: [{ file: "a.wav", on: "nowhere", credit: "c" }] })).toMatch(/not an event/);
-    expect(errs({ ...base(), sfx: [{ file: "a.wav", at: "Most teams", credit: "c" }] })).toMatch(/hook's first words/);
-    expect(errs({ ...base(), sfx: [{ file: "a.wav", at: "every lead", credit: "c" }] })).toMatch(/payoff/);
+    expect(errs({ ...base(), sfx: [{ file: "a.wav", at: "Most cooks", credit: "c" }] })).toMatch(/hook's first words/);
+    expect(errs({ ...base(), sfx: [{ file: "a.wav", at: "every guest", credit: "c" }] })).toMatch(/payoff/);
     expect(errs({ ...base(), sfx: [{ file: "missing.wav", on: "move", credit: "" }] })).toMatch(/missing[\s\S]*no credit/);
   });
   it("proposes the structure's sound effects and thins them by the rules", () => {
@@ -243,7 +244,7 @@ describe("the libraries file's music and sound-effect rows", () => {
     fs.writeFileSync(lib, ["# Libraries", "", "| What | Where | Licence |", "|---|---|---|",
       "| music | assets/music (index.json, cue map) | own tracks |", "| SFX set | assets/sfx | licensed set |", "", "- B-roll: `media/broll`", "| earlier projects | the latest folder | reuse |"].join("\n"));
     const e = libraryEntries(lib, root);
-    expect(e.map((x) => [path.relative(root, x.path), x.kind, x.note])).toEqual([["assets/music", "music", "own tracks"], ["assets/sfx", "sfx", "licensed set"], ["media/broll", "broll", ""]]);
+    expect(e.map((x) => [relPosix(root, x.path), x.kind, x.note])).toEqual([["assets/music", "music", "own tracks"], ["assets/sfx", "sfx", "licensed set"], ["media/broll", "broll", ""]]);
     expect(libraryKind("Sound effects")).toBe("sfx");
     expect(libraryKind("logos")).toBe("other");
   });
@@ -270,13 +271,13 @@ describe("finding the long video's own music", () => {
   put("own/sfx/whoosh.wav");
   it("skips reference, refs, inspiration and auditions folders", () => {
     const la = findLongAudio(root);
-    expect(la.musicDirs.map((d) => path.relative(root, d)).sort()).toEqual(["assets/music", "own/music"]);
-    expect(la.cueSheets.map((d) => path.relative(root, d))).toEqual(["edit/music-cues.json"]);
+    expect(la.musicDirs.map((d) => relPosix(root, d)).sort()).toEqual(["assets/music", "own/music"]);
+    expect(la.cueSheets.map((d) => relPosix(root, d))).toEqual(["edit/music-cues.json"]);
   });
   it("uses only --music-dir when it is given (and only --sfx-dir for sound effects)", () => {
     const la = findLongAudio(root, [], path.join(root, "own", "music"), null);
-    expect(la.musicDirs.map((d) => path.relative(root, d))).toEqual(["own/music"]);
+    expect(la.musicDirs.map((d) => relPosix(root, d))).toEqual(["own/music"]);
     expect(la.cueSheets).toEqual([]);
-    expect(la.sfxDirs.map((d) => path.relative(root, d))).toEqual(["own/sfx"]);
+    expect(la.sfxDirs.map((d) => relPosix(root, d))).toEqual(["own/sfx"]);
   });
 });

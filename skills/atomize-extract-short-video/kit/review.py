@@ -27,7 +27,7 @@ def _clip_html(sh: Path, c: dict, files: dict) -> str:
     status_txt = f"approved by {ap.get('by')} {ap.get('date')}" if status == "approved" and ap else status
     prev = c.get("preview")
     if prev and (Path(sh) / prev).is_file():
-        files[prev] = str((Path(sh) / prev).resolve())
+        files[prev] = (Path(sh) / prev).resolve().as_posix()
         media = f'<video src="../{esc(prev)}" controls playsinline preload="metadata"></video>'
     else:
         media = '<div class="nopreview">No preview yet</div>'
@@ -136,6 +136,6 @@ def build(sh: Path) -> Path:
         page = page.replace("{{" + k + "}}", v if k in ("status", "note", "howto", "nav", "picks", "backups", "others")
                             else esc(v))
     (out / "index.html").write_text(page)
-    files["review/index.html"] = str((out / "index.html").resolve())
+    files["review/index.html"] = (out / "index.html").resolve().as_posix()
     (out / "files.json").write_text(json.dumps(files, indent=2) + "\n")
     return out / "index.html"

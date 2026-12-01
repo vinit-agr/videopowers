@@ -19,7 +19,7 @@ function run(plan: Plan, s: Settings = settings) {
 }
 const base = (): Plan => ({
   ...propose(clip, settings, look),
-  moments: [{ id: "g1", layout: "card", from: "Answer every call", to: "5 minutes", builds: ["5 minutes"], text: ["5 minutes"], idea: "a timer" }],
+  moments: [{ id: "g1", layout: "card", from: "Taste every dish", to: "5 minutes", builds: ["5 minutes"], text: ["5 minutes"], idea: "a timer" }],
 });
 const errors = (p: Plan, s?: Settings) => run(p, s).problems.filter((x) => x.level === "error").map((x) => x.what).join("\n");
 
@@ -27,7 +27,7 @@ describe("proposal", () => {
   it("starts from the brief: hook, payoff highlight, one moment, a loop", () => {
     const p = propose(clip, settings, look);
     expect(p.hook.text).toBe(clip.hook_title);
-    expect(p.highlights.find((h) => h.words === "every lead")?.tone).toBe("good");
+    expect(p.highlights.find((h) => h.words === "every guest")?.tone).toBe("good");
     expect(p.highlights.find((h) => h.words === "300 dollars")?.tone).not.toBe("good");
     expect(p.highlights.find((h) => h.words === "2 in 10")?.tone).toBe("plain");
     expect(p.moments.length).toBe(1);
@@ -37,11 +37,11 @@ describe("proposal", () => {
 
 describe("proposal tones", () => {
   it("never proposes the good colour for bad news, and starts key words plain", () => {
-    expect(proposeTone("middle of the day", "Most calls go to voicemail in the middle of the day.", true, true)).toBe("plain");
+    expect(proposeTone("middle of the day", "Most trains run late in the middle of the day.", true, true)).toBe("plain");
     expect(proposeTone("full for weeks", "The calendar is full for weeks.", true, true)).toBe("plain");
-    expect(proposeTone("every lead", "Then you keep every lead.", true, true)).toBe("good");
+    expect(proposeTone("every guest", "Then you keep every guest.", true, true)).toBe("good");
     expect(proposeTone("300 dollars", "That costs about 300 dollars a week.", true, true)).toBe("bad");
-    expect(proposeTone("5 minutes", "Answer within 5 minutes.", false, true)).toBe("plain");
+    expect(proposeTone("5 minutes", "Taste within 5 minutes.", false, true)).toBe("plain");
   });
   it("makes moments of at least about 3 s that end on a sentence end and list the numbers said", () => {
     const p = propose(clip, settings, look);
@@ -52,7 +52,7 @@ describe("proposal tones", () => {
     expect(r.problems.filter((x) => x.level === "error")).toEqual([]);
   });
   it("lists numbers with their units for a moment's text", () => {
-    expect(numberTexts([{ w: "only" }, { w: "2" }, { w: "in" }, { w: "10" }, { w: "calls," }, { w: "about" }, { w: "2.3%." }])).toEqual(["2 in 10 calls", "2.3%"]);
+    expect(numberTexts([{ w: "only" }, { w: "2" }, { w: "in" }, { w: "10" }, { w: "dishes," }, { w: "about" }, { w: "2.3%." }])).toEqual(["2 in 10 dishes", "2.3%"]);
   });
 });
 
@@ -66,8 +66,8 @@ describe("plan lint", () => {
     expect(r.data.hook.to).toBeLessThanOrEqual(r.data.layouts[1].from);
   });
   it("finds anchors word for word, ignoring case and punctuation", () => {
-    expect(findPhrase(words, "answer every CALL")).toBeGreaterThan(0);
-    expect(findPhrase(words, "answer all calls")).toBe(-1);
+    expect(findPhrase(words, "taste every DISH")).toBeGreaterThan(0);
+    expect(findPhrase(words, "taste all dishes")).toBe(-1);
   });
   it("fails an anchor that is never said", () => {
     const p = base();
@@ -79,7 +79,7 @@ describe("plan lint", () => {
     p.moments[0].text = ["7 minutes"];
     expect(errors(p)).toMatch(/never said/);
     const q = base();
-    q.hook.text = "Answer in 3 minutes";
+    q.hook.text = "Taste in 3 minutes";
     expect(errors(q)).toMatch(/hook: the number 3/);
   });
   it("fails a cost in the good colour", () => {
@@ -89,13 +89,13 @@ describe("plan lint", () => {
   });
   it("fails a full-screen graphic that runs too long and one that covers the first second", () => {
     const p = base();
-    p.moments = [{ id: "g1", layout: "graphic", from: "Most teams", to: "every lead", idea: "x", text: [] }];
+    p.moments = [{ id: "g1", layout: "graphic", from: "Most cooks", to: "every guest", idea: "x", text: [] }];
     expect(errors(p)).toMatch(/full-screen graphic lasts/);
     expect(errors(p)).toMatch(/first 1.4 s/);
   });
   it("fails overlapping moments", () => {
     const p = base();
-    p.moments.push({ id: "g2", layout: "card", from: "every call", to: "every lead", idea: "y", text: [] });
+    p.moments.push({ id: "g2", layout: "card", from: "every dish", to: "every guest", idea: "y", text: [] });
     expect(errors(p)).toMatch(/overlap/);
   });
   it("fails a call to action that lands while a graphic is up", () => {
@@ -129,10 +129,10 @@ describe("lint", () => {
   });
   it("warns about a moment too short to read and a short that is mostly not the speaker", () => {
     const p = base();
-    p.moments[0].to = "Answer every call within";
+    p.moments[0].to = "Taste every dish within";
     expect(run(p).problems.some((x) => x.level === "warn" && /needs about 3 s/.test(x.what))).toBe(true);
     const q = base();
-    q.moments = [{ id: "g1", layout: "card", from: "Most teams", to: "every lead", idea: "x", text: ["2 in 10"] }];
+    q.moments = [{ id: "g1", layout: "card", from: "Most cooks", to: "every guest", idea: "x", text: ["2 in 10"] }];
     expect(run(q).problems.some((x) => /not full screen/.test(x.what))).toBe(true);
   });
   it("tags every problem with a kind, and never lets a number or an anchor be accepted", () => {
@@ -148,8 +148,8 @@ describe("lint", () => {
   });
   it("pages the captions in sentence case when the settings ask", () => {
     const r = run(base(), { ...settings, captions: { ...settings.captions, case: "sentence" } });
-    const answer = r.data.pages.find((x) => /answer every/i.test(x.text))!;
-    expect(answer.text.startsWith("Answer")).toBe(true);
+    const answer = r.data.pages.find((x) => /taste every/i.test(x.text))!;
+    expect(answer.text.startsWith("Taste")).toBe(true);
   });
 });
 
@@ -165,9 +165,9 @@ describe("layout timeline", () => {
 
 describe("graphics source scan", () => {
   it("finds shown numbers and skips style values", () => {
-    const src = `const a = "48px"; const w = "50%"; const b = <div>{"About 7 calls"}</div>; const c = "rgba(0,0,0,0.5)";`;
+    const src = `const a = "48px"; const w = "50%"; const b = <div>{"About 7 bikes"}</div>; const c = "rgba(0,0,0,0.5)";`;
     const found = numbersInSource(src).map((x) => x.text);
-    expect(found).toEqual(["About 7 calls"]);
+    expect(found).toEqual(["About 7 bikes"]);
   });
 });
 
@@ -229,17 +229,17 @@ describe("long speaker stretches", () => {
 describe("the good colour on bad news, captions and graphic labels", () => {
   it("knows a low count said as a problem is bad news", () => {
     expect(badNews("only about 38%")).toBe(true);
-    expect(badNews("Then you keep every lead.")).toBe(false);
+    expect(badNews("Then you keep every guest.")).toBe(false);
     expect(goodColourProblem({ words: "only about 38%", tone: "good" }, "")?.level).toBe("error");
-    expect(goodColourProblem({ words: "38%", tone: "good" }, "We answer only about 38% of calls.")?.level).toBe("warn");
-    expect(goodColourProblem({ words: "38%", tone: "good", good_because: "up from 10%" }, "We answer only about 38% of calls.")).toBeNull();
-    expect(goodColourProblem({ words: "every lead", tone: "good" }, "Then you keep every lead.")).toBeNull();
+    expect(goodColourProblem({ words: "38%", tone: "good" }, "We sell only about 38% of bikes.")?.level).toBe("warn");
+    expect(goodColourProblem({ words: "38%", tone: "good", good_because: "up from 10%" }, "We sell only about 38% of bikes.")).toBeNull();
+    expect(goodColourProblem({ words: "every guest", tone: "good" }, "Then you keep every guest.")).toBeNull();
   });
   it("proposes the loss colour, never the good one, for a label said as bad news", () => {
-    expect(proposeTone("2 in 10 calls", "Most teams answer only 2 in 10 calls.", false, true, true)).toBe("bad");
-    expect(proposeTone("2 in 10 calls", "Most teams answer only 2 in 10 calls.", false, false, true)).toBe("plain");
-    expect(proposeTone("2 in 10 calls", "Most teams answer only 2 in 10 calls.", true, true, true)).toBe("plain");
-    expect(proposeTone("5 minutes", "Answer every call within 5 minutes.", false, true, true)).toBe("plain");
+    expect(proposeTone("2 in 10 dishes", "Most cooks salt only 2 in 10 dishes.", false, true, true)).toBe("bad");
+    expect(proposeTone("2 in 10 dishes", "Most cooks salt only 2 in 10 dishes.", false, false, true)).toBe("plain");
+    expect(proposeTone("2 in 10 dishes", "Most cooks salt only 2 in 10 dishes.", true, true, true)).toBe("plain");
+    expect(proposeTone("5 minutes", "Taste every dish within 5 minutes.", false, true, true)).toBe("plain");
     const p = propose(clip, settings, look);
     expect(p.moments[0].tones?.map((t) => t.words)).toEqual(p.moments[0].text);
     expect(p.moments[0].tones?.every((t) => t.tone !== "good")).toBe(true);
@@ -250,7 +250,7 @@ describe("the good colour on bad news, captions and graphic labels", () => {
     p.moments[0].tones = [{ words: "only 5 minutes", tone: "good" }];
     expect(errors(p)).toMatch(/g1: label "only 5 minutes" in the good colour is bad news/);
     const q = base();
-    q.moments = [{ id: "g1", layout: "card", from: "Most teams", to: "every lead", idea: "x", text: ["2 in 10"], tones: [{ words: "2 in 10", tone: "good" }] }];
+    q.moments = [{ id: "g1", layout: "card", from: "Most cooks", to: "every guest", idea: "x", text: ["2 in 10"], tones: [{ words: "2 in 10", tone: "good" }] }];
     const probs = run(q).problems.filter((x) => /label "2 in 10"/.test(x.what));
     expect(probs.length).toBe(1);
     expect(probs[0].level).toBe("warn");

@@ -31,7 +31,7 @@ const run = (plan: Plan, look = karaoke, extra: Record<string, unknown> = {}) =>
     publicPath: (f) => f, fileExists: () => true, ...extra });
 const base = (): Plan => ({
   ...propose(clip, settings, karaoke),
-  moments: [{ id: "g1", layout: "card", from: "Answer every call", to: "5 minutes", builds: ["5 minutes"], text: ["5 minutes"], idea: "a timer" }],
+  moments: [{ id: "g1", layout: "card", from: "Taste every dish", to: "5 minutes", builds: ["5 minutes"], text: ["5 minutes"], idea: "a timer" }],
 });
 const errors = (p: Plan) => run(p).problems.filter((x) => x.level === "error").map((x) => x.what).join("\n");
 const mo = (id: string, from: number, to: number, layout: "card" | "graphic" | "broll" = "card") =>
@@ -49,7 +49,7 @@ describe("captions: white, the spoken word lit, one fixed place", () => {
   it("colour no keyword by default: the proposal has no highlights and a plan's are not drawn", () => {
     expect(propose(clip, settings, karaoke).highlights).toEqual([]);
     const p = base();
-    p.highlights = [{ words: "every lead", tone: "good" }];
+    p.highlights = [{ words: "every guest", tone: "good" }];
     const r = run(p);
     expect(r.data.pages.every((pg) => pg.words.every((w) => w.tone === null))).toBe(true);
     expect(r.problems.some((x) => x.level === "warn" && /karaoke/.test(x.what))).toBe(true);
@@ -57,7 +57,7 @@ describe("captions: white, the spoken word lit, one fixed place", () => {
   it("keep the keyword colours when the style asks for keywords", () => {
     const kw = resolveLook(NEUTRAL, { captions: { mode: "keywords" } }, true);
     const p = base();
-    p.highlights = [{ words: "every lead", tone: "good" }];
+    p.highlights = [{ words: "every guest", tone: "good" }];
     expect(run(p, kw).data.pages.some((pg) => pg.words.some((w) => w.tone === "good"))).toBe(true);
   });
   it("sit at the same y in every layout of a planned short, and the check says so", () => {
@@ -97,7 +97,7 @@ describe("layout changes: clean cuts, few of them, one graphics stretch", () => 
     const p = base();
     p.moments = [
       { id: "g1", layout: "card", from: "That costs", to: "a week", idea: "x", text: ["300 dollars"] },
-      { id: "g2", layout: "graphic", from: "Then you keep", to: "every lead", idea: "y", text: [] },
+      { id: "g2", layout: "graphic", from: "Then you keep", to: "every guest", idea: "y", text: [] },
     ];
     expect(run(p).problems.some((x) => x.level === "warn" && /layout changes in .* about 2 per 30 s/.test(x.what))).toBe(true);
     expect(run(base()).problems.some((x) => /layout changes in/.test(x.what))).toBe(false);
@@ -106,7 +106,7 @@ describe("layout changes: clean cuts, few of them, one graphics stretch", () => 
     const p = base();
     p.moments = [
       { id: "g1", layout: "card", from: "That costs", to: "a week", idea: "x", text: ["300 dollars"] },
-      { id: "g2", layout: "card", from: "Answer every call", to: "5 minutes", idea: "y", text: ["5 minutes"] },
+      { id: "g2", layout: "card", from: "Taste every dish", to: "5 minutes", idea: "y", text: ["5 minutes"] },
     ];
     expect(errors(p)).toBe("");
     const d = run(p).data;
@@ -155,7 +155,7 @@ describe("full-screen b-roll", () => {
     expect(errors(broll("a week", { media: { file: "x.mp4", credit: "made with a video service", generated: { service: "svc", prompt: "a till", approved_by: "" } } }))).toMatch(/OK on the cost/);
   });
   it("never covers more than about 30 % of the short", () => {
-    expect(errors(broll("every call within 5 minutes"))).toMatch(/b-roll covers .* at most about 30 %/);
+    expect(errors(broll("every dish within 5 minutes"))).toMatch(/b-roll covers .* at most about 30 %/);
   });
 });
 

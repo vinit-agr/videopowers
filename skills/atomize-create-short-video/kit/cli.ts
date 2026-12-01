@@ -54,10 +54,10 @@ import { ACCEPTABLE, derive, payoffSpans, Plan, planPath, ProblemKind, propose, 
 import { creditsMd, CreditLine, fontNames, lintPost, postScaffold } from "./post";
 import { buildPage, PageShort } from "./page";
 import { carrySheets, keyFrames, layoutReport, newestSheet, nextStillsTag } from "./sheet";
-import { checkPackage, installStyle, loadLook, StyleInfo } from "./style";
-import { graphicsKeys, graphicsMismatch, installStudio, renderStills, renderVideo, setupStudio, StillJob, typecheck, writeShort } from "./studio";
-import { approvalProblem, approveStills, mergeState, cutSourceChange, draftLimit, finalGate, nextSeries, reviewsSince, rotateLog, roundsUsed, Series, StillsOk, stripFilter, stripPlan } from "./runstate";
-import { readJson, run, SKILL, slug, today, writeJson, writeText } from "./util";
+import { checkPackage, installStyle, loadLook, remotionMismatch, StyleInfo } from "./style";
+import { graphicsKeys, graphicsMismatch, installStudio, renderStills, renderVideo, setupStudio, StillJob, typecheck, withRenderLock, writeShort } from "./studio";
+import { approvalProblem, approveStills, pickRun, runIsLive, mergeState, cutSourceChange, draftLimit, finalGate, nextSeries, reviewsSince, rotateLog, roundsUsed, Series, StillsOk, stripFilter, stripPlan } from "./runstate";
+import { findPython, readJson, relPosix, run, SKILL, slug, today, writeJson, writeText } from "./util";
 import { creditLineFor, endPreference, findWorkspace, jsonIndexEntry, Keys, LIBRARY_INDEX, libraryEntries, libraryFolders, loadSettings, Settings, tagsFor, thumbnailFile, workspaceKeys } from "./workspace";
 import { AUDIO, Cue, findLongAudio, hookClearFrame, sfxProblems, libraryCandidates, libraryTracks, LongAudio, longVideoCandidates, MusicCandidate, parseCueSheet, parseRoleMap, pickMusic, PlanMusic, PlanSfx, proposeSfx, resolveCueFile, ROLE_MAPS, ROLE_USE, roleFiles, SFX_ROLES, SfxFile, SfxRole, musicStemDb, speechMargin } from "./sound";
 
@@ -111,10 +111,11 @@ function mkDir(sh: string, test: boolean) {
 }
 
 function loadState(sh: string, test?: boolean): State {
-  const candidates = test === undefined ? [mkDir(sh, false), mkDir(sh, true)] : [mkDir(sh, test)];
-  const f = candidates.map((d) => path.join(d, "state.json")).filter((x) => fs.existsSync(x))
-    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
-  if (!f) throw new Error(`no maker run in ${sh}: run \`start\` first`);
+  const has = (t: boolean) => fs.existsSync(path.join(mkDir(sh, t), "state.json"));
+  const pick = pickRun(test, has(false), has(true));
+  if (pick.note) say(pick.note);
+  if (pick.test === null) throw new Error(`no maker run in ${sh}${test ? " (test run)" : ""}: run \`start${test ? " --test" : ""}\` first`);
+  const f = path.join(mkDir(sh, pick.test), "state.json");
   const st = readJson<State>(f);
   loaded.set(st, JSON.parse(JSON.stringify(st)));
   return refreshWorkspace(st);
@@ -219,6 +220,7 @@ async function cmdStart(sh: string, flags: Record<string, string | boolean>) {
   const { created } = setupStudio(studio, Boolean(flags.update));
   const style = installStyle(studio, pkg);
   say(created ? `studio: ${studio} (new; installing packages)` : `studio: ${studio}`);
+  if (pkg) for (const m of remotionMismatch(pkg, studio)) say(`warn: the style package was written for another Remotion: ${m}; its fonts and parts run on the studio's version, so check the look sheet (mk look)`);
   installStudio(studio);
   const look = await loadLook(studio, style);
   writeJson(path.join(mk, "look.json"), look);
@@ -513,7 +515,7 @@ function creditFor(st: State, file: string): string {
   if (lc) {
     const line = creditLineFor(file, lc);
     if (line) return short(line);
-    const rel = path.relative(videoFolderOf(st), path.dirname(file));
+    const rel = relPosix(videoFolderOf(st), path.dirname(file));
     // a line naming the folder itself ("audio/*.wav", "audio/ |"), not a file in a folder below it
     const esc = rel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const own = new RegExp(`${esc}(/\\*[^/|]*|/?\\s|/?\\||/?$)`);
@@ -882,7 +884,8 @@ function cmdApply(st: State, flags: Record<string, unknown>) {
         : `  stack framing: NO zoom fits this face: the captions would cover it; use the classic structure`);
     }
   }
-  const tc = typecheck(studioOf(st));
+  // this call's shorts only: another builder's half-written graphics.tsx is not this call's business
+  const tc = typecheck(studioOf(st), idsOf(st, flags).filter((id) => fs.existsSync(path.join(studioOf(st), "src", "shorts", id, "data.json"))));
   if (tc) say(`typecheck failed:\n${tc}`);
   if (failed || tc) process.exitCode = 1;
 }
@@ -1131,6 +1134,9 @@ const runLog = (st: State) => path.join(st.mk, "draft-run.log");
  * draft takes minutes per short). Its output goes to MK/draft-run.log, which ends with "draft run finished".
  */
 function draftInBackground(st: State, ids: string[], flags: Record<string, unknown>) {
+  // one background run at a time: a second would race the first for version numbers and rename its live log
+  const bg = draftRunning(st);
+  if (bg) throw new Error(`${bg}: wait for "draft run finished" in its log, then run this again`);
   const log = runLog(st);
   const kept = rotateLog(log);
   if (kept) say(`the earlier run's log -> ${kept}`);
@@ -1180,30 +1186,36 @@ function cmdDraft(st: State, flags: Record<string, unknown>) {
     }
   }
   if (flags.background) return draftInBackground(st, idsOf(st, flags), flags);
-  const tc = typecheck(studioOf(st));
+  const tc = typecheck(studioOf(st), idsOf(st, flags));
   if (tc) throw new Error(`typecheck failed:\n${tc}`);
   for (const id of idsOf(st, flags)) {
     const dir = path.join(st.mk, id, "drafts");
-    const v = (versions(dir, id).pop() ?? 0) + 1;
     const series = st.series?.[id];
     const base = series?.base ?? 0;
-    const maxV = draftLimit(base, st.settings.maker.fix_rounds, (st.user_fixes?.[id] || []).map((x) => x.version));
-    if (v > maxV && !flags.force && !userFix) {
-      say(`${id}: v${v - 1} was the last fix round${series ? ` of rebuild series r${series.n}` : ""} (at most ${st.settings.maker.fix_rounds}). Stop and ask the user with every open note; ` +
-        `when the user asks for a fix, make it and run draft --ids ${id} --user-fix "<their note>".`);
-      process.exitCode = 1;
-      continue;
-    }
-    // a fix the user asked for is recorded whatever the round: final then accepts this draft once its checks pass
-    if (userFix) {
-      recordUserFix(st, id, userFix, v);
-      say(`${id}: v${v} is a user-approved fix ("${userFix}"), not a fix round: final accepts it once its checks pass, without a fresh review`);
-    }
-    const raw = path.join(dir, `${id}-v${v}.raw.mp4`);
+    // the version is picked under the render lock and its file written before the lock is let go, so two runs
+    // can never write the same <id>-vN.mp4
+    const v = withRenderLock(() => {
+      const v = (versions(dir, id).pop() ?? 0) + 1;
+      const maxV = draftLimit(base, st.settings.maker.fix_rounds, (st.user_fixes?.[id] || []).map((x) => x.version));
+      if (v > maxV && !flags.force && !userFix) {
+        say(`${id}: v${v - 1} was the last fix round${series ? ` of rebuild series r${series.n}` : ""} (at most ${st.settings.maker.fix_rounds}). Stop and ask the user with every open note; ` +
+          `when the user asks for a fix, make it and run draft --ids ${id} --user-fix "<their note>".`);
+        process.exitCode = 1;
+        return 0;
+      }
+      // a fix the user asked for is recorded whatever the round: final then accepts this draft once its checks pass
+      if (userFix) {
+        recordUserFix(st, id, userFix, v);
+        say(`${id}: v${v} is a user-approved fix ("${userFix}"), not a fix round: final accepts it once its checks pass, without a fresh review`);
+      }
+      const raw = path.join(dir, `${id}-v${v}.raw.mp4`);
+      renderVideo(studioOf(st), id, raw, "draft");
+      normalizeLoudness(raw, path.join(dir, `${id}-v${v}.mp4`), st.settings.audio.lufs, st.settings.audio.true_peak);
+      fs.rmSync(raw, { force: true });
+      return v;
+    });
+    if (!v) continue;
     const out = path.join(dir, `${id}-v${v}.mp4`);
-    renderVideo(studioOf(st), id, raw, "draft");
-    normalizeLoudness(raw, out, st.settings.audio.lufs, st.settings.audio.true_peak);
-    fs.rmSync(raw, { force: true });
     const sheet = path.join(dir, `${id}-v${v}-sheet.jpg`);
     videoSheet(out, sheet, 16, 4);
     const { results, out: co } = runChecks(st, id, out, false);
@@ -1270,7 +1282,7 @@ function latestReview(st: State, id: string): { verdict: string; score: number |
 }
 
 function cmdFinal(st: State, flags: Record<string, unknown>) {
-  const tc = typecheck(studioOf(st));
+  const tc = typecheck(studioOf(st), idsOf(st, flags));
   if (tc) throw new Error(`typecheck failed:\n${tc}`);
   for (const id of idsOf(st, flags)) {
     const rev = latestReview(st, id);
@@ -1404,10 +1416,15 @@ function cmdHandover(st: State) {
     process.exitCode = 1;
     return;
   }
-  const ledger = path.join(SKILL, "..", "atomize-extract-short-video", "kit", "ledger.py");
-  if (!st.test && st.workspace.ledger && fs.existsSync(ledger)) {
-    const r = run("python3", [ledger, "set-status", st.sh, "--ids", st.ids.join(","), "--status", "made"]);
-    say(r.code === 0 ? `used-clips list: ${st.ids.join(", ")} set to made` : `used-clips list not updated: ${(r.stderr || r.stdout).trim()}`);
+  if (!st.test && st.workspace.ledger) {
+    const ledger = path.join(SKILL, "..", "atomize-extract-short-video", "kit", "ledger.py");
+    const py = fs.existsSync(ledger) ? findPython() : null;
+    if (!fs.existsSync(ledger)) say(`WARNING: used-clips list not updated: ${ledger} not found (install atomize-extract-short-video beside this skill, then run handover again)`);
+    else if (!py) say(`WARNING: used-clips list not updated: no python3 or python on PATH (install Python 3, then run handover again)`);
+    else {
+      const r = run(py, [ledger, "set-status", st.sh, "--ids", st.ids.join(","), "--status", "made"]);
+      say(r.code === 0 ? `used-clips list: ${st.ids.join(", ")} set to made` : `WARNING: used-clips list not updated: ${(r.stderr || r.stdout).trim()}`);
+    }
   }
   for (const id of st.ids) {
     const f = planPath(st.mk, id);
@@ -1417,16 +1434,24 @@ function cmdHandover(st: State) {
   say(`handover ready: ${path.join(st.mk, "final")}`);
 }
 
+/**
+ * While a background draft runs, `apply`, `stills` and a foreground `draft` stop: they would change or bundle the
+ * data the run is rendering (`stills --approved` only records an OK, and goes on).
+ */
+function refuseWhileDrafting(st: State, cmd: string, flags: Record<string, unknown>) {
+  if (process.env.MK_DRAFT_RUN || !["apply", "stills", "draft"].includes(cmd)) return;
+  if (cmd === "stills" && flags.approved) return;
+  if (cmd === "draft" && flags.background) return; // draftInBackground says so itself
+  const bg = draftRunning(st);
+  if (bg) throw new Error(`${bg}: \`${cmd}\` waits until it ends (the log ends with "draft run finished"; \`mk status SH\` shows it)`);
+}
+
 function draftRunning(st: State): string | null {
   const f = path.join(st.mk, "draft-run.pid");
   if (!fs.existsSync(f)) return null;
-  const pid = Number(fs.readFileSync(f, "utf8"));
-  try {
-    if (pid) process.kill(pid, 0);
-    return pid ? `drafts rendering in the background (pid ${pid}, log ${runLog(st)})` : null;
-  } catch {
-    return null;
-  }
+  const log = runLog(st);
+  return runIsLive(Number(fs.readFileSync(f, "utf8")), fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "")
+    ? `drafts rendering in the background (pid ${fs.readFileSync(f, "utf8").trim()}, log ${log})` : null;
 }
 
 function cmdStatus(st: State) {
@@ -1485,7 +1510,7 @@ function cmdLibraries(st: State, flags: Record<string, unknown>) {
       const idx = LIBRARY_INDEX.map((n) => path.join(here, n)).find((x) => fs.existsSync(x));
       const tags = tagsFor(f, side, textOf(idx)) || json?.tags || "";
       const creditFile = [`${f}.credit.txt`, path.join(here, "CREDITS.md")].find((c) => fs.existsSync(c));
-      const credit = creditFile ? `credit: ${path.relative(base, creditFile)}`
+      const credit = creditFile ? `credit: ${relPosix(base, creditFile)}`
         : json?.credit ? `credit: index.json: ${json.credit}`
         : creditLineFor(f, wsCreditText) ? `credit: ${wsCredits}: ${creditLineFor(f, wsCreditText)}`
         : "no credit file: ask before using";
@@ -1523,7 +1548,7 @@ function cmdLibraries(st: State, flags: Record<string, unknown>) {
       if (json?.faces) extra += "  shows faces: never as a real person";
       const tr = moods.find((t) => t.file === f);
       if (tr && (tr.mood || tr.duration)) extra += `  mood ${tr.mood || "unknown"}${tr.duration ? `, ${tr.duration.toFixed(0)} s` : ""}${tr.energy ? `, energy ${tr.energy}` : ""}`;
-      say(`  ${path.relative(base, f)}${tags ? `  [${tags}]` : ""}  (${credit})${extra}`);
+      say(`  ${relPosix(base, f)}${tags ? `  [${tags}]` : ""}  (${credit})${extra}`);
       if (json?.subject) say(`      ${json.subject.length > 160 ? `${json.subject.slice(0, 157)}...` : json.subject}`);
     }
   }
@@ -1553,6 +1578,7 @@ function cmdLook(pkg: string, flags: Record<string, unknown>) {
   setupStudio(studio, true);
   const style = installStyle(studio, pkg);
   say(`look: style package ${style.name}; studio ${studio}${style.parts?.length ? `; parts.tsx exports ${style.parts.join(", ")}` : ""}${style.icons ? `; ${style.icons} icon file(s)` : ""}`);
+  for (const m of remotionMismatch(pkg, studio)) say(`warn: the style package was written for another Remotion: ${m}; its fonts and parts run on the studio's version`);
   installStudio(studio);
   const tc = typecheck(studio);
   if (tc) throw new Error(`the package does not typecheck in the studio:\n${tc}`);
@@ -1579,6 +1605,7 @@ async function main() {
   if (cmd === "start") return cmdStart(sh, flags);
   if (cmd === "look") return cmdLook(sh, flags);
   const st = loadState(sh, flags.test === undefined ? undefined : Boolean(flags.test));
+  refuseWhileDrafting(st, cmd, flags);
   switch (cmd) {
     case "cut": return cmdCut(st, flags);
     case "joins": return cmdJoins(st, flags);

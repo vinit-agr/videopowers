@@ -94,17 +94,17 @@ describe("named real logos", () => {
   const settings: Settings = { ...DEFAULT_SETTINGS, end: { mode: "loop", line: "", sub: "", dur: 0 } };
   const plan = (named: { name: string; file: string; source: string }[]): Plan => ({
     ...propose(clip, settings, look),
-    moments: [{ id: "g1", layout: "card", from: "Answer every call", to: "5 minutes", builds: ["5 minutes"], text: ["5 minutes"], idea: "a timer", named }],
+    moments: [{ id: "g1", layout: "card", from: "Taste every dish", to: "5 minutes", builds: ["5 minutes"], text: ["5 minutes"], idea: "a timer", named }],
   });
   const run = (p: Plan, exists = (f: string) => f !== "missing.svg") => derive({ clip, plan: p, cut, words, look, settings, video: { src: "s.mp4", w: 1280, h: 720 },
     publicPath: (f) => `lib/C01/${f}`, namedPath: (f) => `shorts/C01/named/${f.split("/").pop()}`, fileExists: exists });
   it("gives each named file a ready src in the studio", () => {
-    const { data, problems } = run(plan([{ name: "every call", file: "logos/example.svg", source: "the press kit" }]));
+    const { data, problems } = run(plan([{ name: "every dish", file: "logos/example.svg", source: "the press kit" }]));
     expect(problems.filter((x) => x.kind === "named")).toEqual([]);
-    expect(data.moments[0].named).toEqual([{ name: "every call", file: "logos/example.svg", source: "the press kit", src: "shorts/C01/named/example.svg" }]);
+    expect(data.moments[0].named).toEqual([{ name: "every dish", file: "logos/example.svg", source: "the press kit", src: "shorts/C01/named/example.svg" }]);
   });
   it("keeps a missing file out of the data and stops the plan", () => {
-    const r = run(plan([{ name: "every call", file: "missing.svg", source: "x" }]));
+    const r = run(plan([{ name: "every dish", file: "missing.svg", source: "x" }]));
     expect(r.data.moments[0].named).toEqual([]);
     expect(r.problems.some((x) => x.level === "error" && /named file missing/.test(x.what))).toBe(true);
   });
@@ -170,7 +170,7 @@ describe("b-roll in a stack in the lint", () => {
     const p: Plan = {
       ...propose(clip, settings, look), structure: "stack", reward: "graphics",
       moments: [
-        { id: "g1", layout: "stack", from: "Answer every call", to: "5 minutes", builds: ["5 minutes"], text: ["5 minutes"], idea: "a timer" },
+        { id: "g1", layout: "stack", from: "Taste every dish", to: "5 minutes", builds: ["5 minutes"], text: ["5 minutes"], idea: "a timer" },
         { id: "b1", layout: "stack", from: "That costs", to: "a week", idea: "a till", media: { file: "till.mp4", credit: "library" } },
       ],
     };

@@ -173,7 +173,7 @@ describe("stack plans", () => {
     ...propose(clip, settings, look), structure: "stack", end: { mode: "thumbnail", line: "Watch the full video" },
     moments: [
       { id: "g1", layout: "card", from: "That costs", to: "a week", text: ["300 dollars"], idea: "a price tag" },
-      { id: "g2", layout: "card", from: "Answer every call", to: "every lead", builds: ["5 minutes"], text: ["5 minutes"], idea: "a timer" },
+      { id: "g2", layout: "card", from: "Taste every dish", to: "every guest", builds: ["5 minutes"], text: ["5 minutes"], idea: "a timer" },
     ],
   });
   it("lays out hook, one move, one stack stretch and the end card on the stage", () => {
@@ -243,15 +243,24 @@ describe("readable graphics", () => {
     expect(usageResult([{ id: "g1", w: 0.45, h: 0.3 }], false).level).toBe("warn");
     expect(usageResult([{ id: "g1", w: 0.75, h: 0.6 }], true).pass).toBe(true);
   });
-  it("removes only the render bundles a call left behind", async () => {
+  it("gives each render a private temp folder and removes only that, never another job's bundles", async () => {
     const fs = await import("node:fs");
     const os = await import("node:os");
     const path = await import("node:path");
     const { withBundleCleanup } = await import("../studio");
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bundles-"));
     fs.mkdirSync(path.join(dir, "remotion-webpack-bundle-old"));
-    withBundleCleanup(() => fs.mkdirSync(path.join(dir, "remotion-webpack-bundle-new")), dir);
-    expect(fs.readdirSync(dir)).toEqual(["remotion-webpack-bundle-old"]);
+    let priv = "";
+    withBundleCleanup((env, tmp) => {
+      priv = tmp;
+      expect(env.TMPDIR).toBe(tmp);
+      expect(env.TEMP).toBe(tmp);
+      fs.mkdirSync(path.join(tmp, "remotion-webpack-bundle-mine"));
+      // another Remotion job on the machine writes its bundle into the shared temp folder meanwhile
+      fs.mkdirSync(path.join(dir, "remotion-webpack-bundle-other-job"));
+    }, dir);
+    expect(fs.existsSync(priv)).toBe(false);
+    expect(fs.readdirSync(dir).sort()).toEqual(["remotion-webpack-bundle-old", "remotion-webpack-bundle-other-job"]);
     fs.rmSync(dir, { recursive: true, force: true });
   });
   it("takes over a render lock whose owner is gone, and releases it", async () => {
@@ -266,6 +275,58 @@ describe("readable graphics", () => {
     expect(withRenderLock(() => fs.existsSync(lock), dir, 10)).toBe(true);
     expect(fs.existsSync(lock)).toBe(false);
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+  it("treats a lock as stale when its pid now belongs to another process or it is too old", async () => {
+    const { staleLock, LOCK_MAX_AGE_MS } = await import("../studio");
+    const now = 1e12;
+    const live = () => true;
+    expect(staleLock({ pid: 42, started: "Mon 1", at: now }, now, live, () => "Mon 1")).toBeNull();
+    expect(staleLock({ pid: 42, started: "Mon 1", at: now }, now, live, () => "Tue 2")).toMatch(/another process/);
+    expect(staleLock({ pid: 42, started: "Mon 1", at: now }, now, () => false, () => null)).toMatch(/gone/);
+    expect(staleLock({ pid: 42, at: now - LOCK_MAX_AGE_MS - 1 }, now, live, () => null)).toMatch(/held for over/);
+    // an old-style lock (a bare pid) with a live owner still waits
+    expect(staleLock({ pid: 42 }, now, live, () => null)).toBeNull();
+  });
+  it("is re-entrant within one process (a draft picks its version under the lock, then renders under it)", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { withRenderLock } = await import("../studio");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-"));
+    expect(withRenderLock(() => withRenderLock(() => 7, dir, 10), dir, 10)).toBe(7);
+    expect(fs.existsSync(path.join(dir, "atomize-short-render.lock"))).toBe(false);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("render entries", () => {
+  it("import only the shorts being rendered, so another short's broken graphics never break this one", async () => {
+    const { entrySource, jobIds } = await import("../studio");
+    const src = entrySource(["C02"]);
+    expect(src).toContain(`from "../shorts/C02/graphics"`);
+    expect(src).not.toContain("C01");
+    expect(src).toContain("registerRoot(makeRoot(SHORTS))");
+    expect(entrySource([])).not.toContain("../shorts/");
+    expect(jobIds([{ comp: "short-C03", frame: 0, out: "a" }, { comp: "look", frame: 0, out: "b" }])).toEqual(["C03"]);
+  });
+  it("are written for the call and removed after it", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { withEntry } = await import("../studio");
+    const studio = fs.mkdtempSync(path.join(os.tmpdir(), "studio-"));
+    fs.mkdirSync(path.join(studio, "src"));
+    fs.writeFileSync(path.join(studio, "src", "Root.tsx"), "export const makeRoot = () => null;");
+    let seen = "";
+    withEntry(studio, ["C01"], (entry) => {
+      seen = path.join(studio, entry);
+      expect(fs.readFileSync(seen, "utf8")).toContain("../shorts/C01/data.json");
+    });
+    expect(fs.existsSync(seen)).toBe(false);
+    // a studio from before entries: start --update first
+    fs.writeFileSync(path.join(studio, "src", "Root.tsx"), "export const Root = () => null;");
+    expect(() => withEntry(studio, ["C01"], () => 0)).toThrow(/start --update/);
+    fs.rmSync(studio, { recursive: true, force: true });
   });
 });
 
@@ -291,7 +352,7 @@ describe("the note ending", () => {
     publicPath: (f) => f, fileExists: () => true, mediaInfo: () => null });
   const plan = (): Plan => ({
     ...propose(clip, settings, look), structure: "stack",
-    moments: [{ id: "g1", layout: "stack", from: "That costs", to: "every lead", text: ["300 dollars"], idea: "a price tag" }],
+    moments: [{ id: "g1", layout: "stack", from: "That costs", to: "every guest", text: ["300 dollars"], idea: "a price tag" }],
   });
   it("is proposed from the settings with its default line, and adds no end card", async () => {
     const { END } = await import("../../templates/studio/src/runtime/defaults");

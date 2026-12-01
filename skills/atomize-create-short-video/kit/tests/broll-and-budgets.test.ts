@@ -84,8 +84,8 @@ describe("budgets that can be met", () => {
       ...propose(clip, settings, look),
       moments: [
         { id: "g1", layout: "card", from: "That costs", to: "a week", idea: "x", text: ["300 dollars"] },
-        { id: "b1", layout: "broll", from: "Answer every call", to: "5 minutes", idea: "a phone", media: { file: "a.mp4", credit: "c", focus: { x: 0.5 } } },
-        { id: "b2", layout: "broll", from: "Then you keep", to: "every lead", idea: "a hand", media: { file: "b.mp4", credit: "c", focus: { x: 0.5 } } },
+        { id: "b1", layout: "broll", from: "Taste every dish", to: "5 minutes", idea: "a spoon", media: { file: "a.mp4", credit: "c", focus: { x: 0.5 } } },
+        { id: "b2", layout: "broll", from: "Then you keep", to: "every guest", idea: "a hand", media: { file: "b.mp4", credit: "c", focus: { x: 0.5 } } },
         { id: "b3", layout: "broll", from: "That is all", to: "it takes", idea: "a desk", media: { file: "c.mp4", credit: "c", focus: { x: 0.5 } } },
       ],
     };
@@ -110,7 +110,7 @@ describe("the proposal groups the brief's moments into one graphics stretch", ()
     const c = clipFixture();
     c.brief!.graphic_moments = [
       { words: "That costs ... a week", idea: "a weekly bill" },
-      { words: "Then you keep ... every lead", idea: "a lead kept" },
+      { words: "Then you keep ... every guest", idea: "a guest kept" },
     ];
     const p = propose(c, settings, look);
     expect(p.moments.map((m) => m.id)).toEqual(["g1", "g2"]);
@@ -162,18 +162,18 @@ export const GRAPHICS: Graphics = {
     const label = "g8: a string, not a key";
     return <div>{label} don't</div>;
   },
-  "walk-ins": (p) => <div>{p.frame}</div>,
+  "side-dishes": (p) => <div>{p.frame}</div>,
   g3,
   g4(p) { return <div />; },
   /* old: g7: () => null, */
 };`;
   it("reads the top-level keys only", () => {
-    expect(graphicsKeys(src)).toEqual(["stage", "g1", "walk-ins", "g3", "g4"]);
+    expect(graphicsKeys(src)).toEqual(["stage", "g1", "side-dishes", "g3", "g4"]);
     expect(graphicsKeys("export const X = 1;")).toEqual([]);
   });
   it("names drawn moments with no component and components for ids the plan no longer has", () => {
     const moments = [
-      { id: "g1", layout: "card" }, { id: "g2", layout: "card" }, { id: "b1", layout: "broll", media: {} }, { id: "walk-ins", layout: "graphic" },
+      { id: "g1", layout: "card" }, { id: "g2", layout: "card" }, { id: "b1", layout: "broll", media: {} }, { id: "side-dishes", layout: "graphic" },
     ];
     expect(graphicsMismatch(graphicsKeys(src), moments)).toEqual({ missing: ["g2"], stale: ["g3", "g4"] });
   });

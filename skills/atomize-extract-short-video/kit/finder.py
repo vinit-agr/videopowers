@@ -59,9 +59,14 @@ def cmd_prepare(a) -> int:
     if not vd.is_dir():
         raise Stop(f"no folder {vd}")
     into = a.into or ("shorts-test" if a.test else "shorts")
-    if a.test and into == "shorts":
+    try:
+        sh = paths.shorts_dir(vd, into)
+    except ValueError as e:
+        raise Stop(str(e))
+    if a.test and sh.name == "shorts":
         raise Stop("a test run never writes into a folder named shorts; use --into shorts-test")
-    sh = paths.shorts_dir(vd, into)
+    if sh.exists() and not sh.is_dir():
+        raise Stop(f"{sh} is a file; pick another folder with --into")
     if sh.exists() and any(sh.iterdir()):
         old = R.read_json(sh / "inputs.json", {}) or {}
         if old.get("kit") != paths.KIT_NAME:
@@ -115,7 +120,7 @@ def cmd_prepare(a) -> int:
 
     work = sh / "work" / "working-480p.mp4"
     old = R.read_json(sh / "inputs.json", {}) or {}
-    src_key = {"picture": str(picture), "audio": str(audio), "mtime": picture.stat().st_mtime}
+    src_key = {"picture": paths.posix(picture), "audio": paths.posix(audio), "mtime": picture.stat().st_mtime}
     if work.is_file() and old.get("work_source") == src_key:
         print(f"working copy: kept {work}")
     else:
@@ -128,16 +133,16 @@ def cmd_prepare(a) -> int:
         notes.append(f"the picture is black in {len(black)} stretch(es) (SH/black.json): check warns about a piece "
                      "that holds one")
 
-    data = {"kit": paths.KIT_NAME, "video": vd.name, "video_folder": str(vd), "shorts": str(sh),
+    data = {"kit": paths.KIT_NAME, "video": vd.name, "video_folder": paths.posix(vd), "shorts": paths.posix(sh),
             "layout": inp["layout"], "inputs": {k: inp[k] for k in ("words", "video", "footage", "sync", "script",
                                                                        "research")},
-            "picture_from": "footage" if inp["footage"] else "video", "audio_from": str(audio),
+            "picture_from": "footage" if inp["footage"] else "video", "audio_from": paths.posix(audio),
             "fps": pinfo["fps"], "duration": pinfo["duration"], "size": [pinfo["width"], pinfo["height"]],
             "workspace": keys, "settings": settings, "test": bool(a.test),
-            "auto": bool(a.auto or settings["finder"].get("auto_approve")), "work": str(work), "work_source": src_key,
+            "auto": bool(a.auto or settings["finder"].get("auto_approve")), "work": paths.posix(work), "work_source": src_key,
             "prepared": R.today(), "notes": notes}
     R.write_json(sh / "inputs.json", data)
-    print(f"shorts folder: {sh}")
+    print(f"shorts folder: {paths.posix(sh)}")
     print(f"layout: {inp['layout']}; picture from the {data['picture_from']}; {len(words)} words; "
           f"{len(sync)} lip-sync stretches; face by {face['method']} at x {face['x']}")
     print(f"workspace: {keys['root'] or 'none (neutral defaults, no used-clips list)'}")

@@ -142,12 +142,12 @@ describe("at() finds every said phrase, and the checks list the ones it cannot",
 });
 
 describe("the good colour reads the label's own sentence", () => {
-  const ws = W("Keep the calls that are working well. Do not change what is not broken.");
+  const ws = W("Keep the routes that are working well. Do not change what is not broken.");
   it("takes the sentence that says most of a label that is not said word for word", () => {
-    expect(sentenceAround(ws, "Working fine", 0)).toBe("Keep the calls that are working well.");
+    expect(sentenceAround(ws, "Working fine", 0)).toBe("Keep the routes that are working well.");
     expect(sentenceAround(ws, "Not broken", 0)).toBe("Do not change what is not broken.");
-    expect(sentenceAround(ws, "Something else", 0)).toBe("Keep the calls that are working well.");
-    expect(sentenceAround(ws, "working well", 0)).toBe("Keep the calls that are working well.");
+    expect(sentenceAround(ws, "Something else", 0)).toBe("Keep the routes that are working well.");
+    expect(sentenceAround(ws, "working well", 0)).toBe("Keep the routes that are working well.");
   });
 });
 

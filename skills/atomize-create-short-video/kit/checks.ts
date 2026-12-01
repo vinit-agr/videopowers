@@ -9,6 +9,7 @@ import { phraseFrame } from "../templates/studio/src/runtime/phrase";
 import type { ShortData } from "../templates/studio/src/runtime/types";
 import { pageProblems } from "./captions";
 import type { CutEnd, CutList } from "./cut";
+import { syncShiftFrames } from "./cut";
 import type { Clip } from "./finder";
 import { blackSpans, endLevel, measureR128, probe, silenceSpans } from "./media";
 import { numbersInSource } from "./plan";
@@ -169,7 +170,7 @@ export function syncCheck(list: CutList, clip: Clip, applied: boolean): Result {
   const fps = list.fps;
   const wrong: string[] = [];
   for (const s of list.syncApplied) {
-    const want = Math.round(s.shift_frames ?? s.shift_s * fps);
+    const want = syncShiftFrames(s, fps, clip.fps);
     const a = Math.round(s.from * fps), b = Math.round(s.to * fps);
     for (const sp of list.spans) if (sp.a < b && sp.b > a && sp.a >= a && sp.b <= b && sp.shift !== want) wrong.push(`${sp.a}-${sp.b}: ${sp.shift} not ${want}`);
   }

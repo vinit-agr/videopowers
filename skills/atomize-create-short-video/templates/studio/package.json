@@ -1,20 +1,21 @@
 {
   "name": "shorts-studio",
   "private": true,
+  "engines": { "node": ">=20", "pnpm": ">=11" },
   "type": "module",
   "scripts": {
     "studio": "remotion studio src/index.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@remotion/bundler": "4.0.535",
-    "@remotion/cli": "4.0.535",
-    "@remotion/google-fonts": "4.0.535",
-    "@remotion/layout-utils": "4.0.535",
-    "@remotion/renderer": "4.0.535",
+    "@remotion/bundler": "4.0.450",
+    "@remotion/cli": "4.0.450",
+    "@remotion/google-fonts": "4.0.450",
+    "@remotion/layout-utils": "4.0.450",
+    "@remotion/renderer": "4.0.450",
     "react": "19.2.4",
     "react-dom": "19.2.4",
-    "remotion": "4.0.535"
+    "remotion": "4.0.450"
   },
   "devDependencies": {
     "@types/react": "19.2.7",

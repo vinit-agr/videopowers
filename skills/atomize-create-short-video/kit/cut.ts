@@ -80,7 +80,7 @@ export function buildCutList(clip: Clip, fps: number, opt: CutOptions): CutList 
       const a = pts[i], b = pts[i + 1];
       const mid = (a + b) / 2 / fps;
       const st = sync.find((s) => s.from <= mid && mid < s.to);
-      const shift = st ? Math.round(st.shift_frames ?? st.shift_s * fps) : 0;
+      const shift = st ? syncShiftFrames(st, fps, clip.fps) : 0;
       spans.push({ a, b, shift, out, before: i === 0 ? r.before : "sync", piece: r.piece });
       out += b - a;
     }
@@ -101,6 +101,16 @@ export function buildCutList(clip: Clip, fps: number, opt: CutOptions): CutList 
   const joins = spans.filter((s) => s.before === "piece" || s.before === "pause").map((s) => s.out);
   const syncApplied = sync.filter((s) => clip.pieces.some((p) => s.from < p.cut_out && s.to > p.cut_in));
   return { fps, spans, frames: out, joins, syncApplied, ...(end ? { end } : {}) };
+}
+
+/**
+ * A lip-sync shift in frames at the short's rate. The finder stores shift_frames at the footage's own rate, so the
+ * shift is taken from shift_s; only when shift_s is missing are the footage frames converted by the clip's fps.
+ */
+export function syncShiftFrames(s: Partial<SyncShift>, fps: number, clipFps: number): number {
+  if (Number.isFinite(s.shift_s)) return Math.round(s.shift_s! * fps);
+  if (Number.isFinite(s.shift_frames) && clipFps > 0) return Math.round((s.shift_frames! / clipFps) * fps);
+  return 0;
 }
 
 /** What limited the tail: the setting, the next word in the long video's words file, the next sound, the end of the source, or (no words file and no readable sound) the finder's own cut-out. */

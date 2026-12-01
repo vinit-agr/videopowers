@@ -26,6 +26,8 @@ SH/
   face.json, sync.json
 ```
 
+`sync.json` holds every lip-sync stretch of the video in the same shape as `sync` in `clip.json` (below); `[]` when there is none.
+
 ## clip.json
 
 Merged on every write: the kit updates its own keys and keeps every other key (for example one the maker adds).
@@ -39,7 +41,7 @@ Merged on every write: the kit updates its own keys and keeps every other key (f
 | `sources` | `words`, `video`, `footage`, `picture` (`footage` or `video`), `script`, `research` |
 | `pieces` | `[{n, start, end, cut_in, cut_out, start_frame, end_frame, text}]`: `start` and `end` are word edges in seconds on the long video's timeline; `cut_in` and `cut_out` move into the silence around them (at most 0.15 s); frames are of the cut points |
 | `joins` | `[{after_piece, cut_from, cut_to, skipped_s, skipped_words, before, after, why}]` |
-| `sync` | the lip-sync stretches that touch the clip: `[{from, to, shift_s, shift_frames}]`; at timeline time t show footage time t + shift_s |
+| `sync` | the lip-sync stretches that touch the clip: `[{from, to, shift_s, shift_frames, fps}]`; at timeline time t show footage time t + shift_s. `shift_s` is the authoritative value: compute frames from it at the frame rate you cut at. `shift_frames` is the same shift counted at `fps`, the footage's own frame rate, not the short's |
 | `words` | `[{w, s, e, clip_s, clip_e}]`: each word with its source time and its time in the clip (pieces back to back from 0, without the padding) |
 | `text`, `hash` | the clip's words; their hash |
 | `scores` | `hook`, `retain`, `reward`, `total`, `why` |

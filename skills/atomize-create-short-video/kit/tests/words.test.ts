@@ -7,7 +7,7 @@ describe("numbers", () => {
   it("reads digits, percents, money and number words", () => {
     expect(numbersIn("2.3% of visitors")).toEqual([2.3]);
     expect(numbersIn("$25k lost")).toEqual([25000]);
-    expect(numbersIn("twenty five thousand calls")).toEqual([25000]);
+    expect(numbersIn("twenty five thousand bikes")).toEqual([25000]);
     expect(numbersIn("25 thousand")).toEqual([25000]);
     expect(numbersIn("1 in 5")).toEqual([1, 5]);
     expect(numbersIn("ten percent")).toEqual([10]);
@@ -22,8 +22,8 @@ describe("numbers", () => {
 describe("cost or loss", () => {
   it("spots money and loss words", () => {
     expect(isCostOrLoss("300 dollars")).toBe(true);
-    expect(isCostOrLoss("missed calls")).toBe(true);
-    expect(isCostOrLoss("every lead")).toBe(false);
+    expect(isCostOrLoss("missed trains")).toBe(true);
+    expect(isCostOrLoss("every guest")).toBe(false);
     expect(isCostOrLoss("5 minutes")).toBe(false);
   });
 });
@@ -42,7 +42,7 @@ describe("post texts", () => {
     expect(lintPost(postScaffold(clip, platforms, []), clip, platforms).join(" ")).toMatch(/unfilled/);
   });
   it("passes filled texts and fails a number never said", () => {
-    const good = `## YouTube Shorts\n### Title\nAnswer every call within 5 minutes\n### Description\nKeep every lead.\n\n## LinkedIn\n### Post\nMost teams answer only 2 in 10 calls.\n### First comment\n`;
+    const good = `## YouTube Shorts\n### Title\nTaste every dish within 5 minutes\n### Description\nKeep every guest.\n\n## LinkedIn\n### Post\nMost cooks salt only 2 in 10 dishes.\n### First comment\n`;
     expect(lintPost(good, clip, platforms)).toEqual([]);
     expect(lintPost(good.replace("5 minutes", "7 minutes"), clip, platforms).join(" ")).toMatch(/never said/);
   });

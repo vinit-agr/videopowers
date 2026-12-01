@@ -186,7 +186,7 @@ export function badNews(text: string): boolean {
  * The tone a proposal gives a phrase, a guess the main session checks: good only for a payoff said in a sentence
  * with no bad news in it and no negation right before it ("not set up to win" is never good). A graphic's label
  * (`label`) takes the loss colour (when the look has one) only when the label itself is bad news ("only 2 in 10
- * calls") or is negated where it is said, never for another word of its sentence; a caption key word stays plain.
+ * dishes") or is negated where it is said, never for another word of its sentence; a caption key word stays plain.
  */
 export function proposeTone(phrase: string, sentence: string, payoff: boolean, hasBad: boolean, label = false, negated = false): Highlight["tone"] {
   if (isCostOrLoss(phrase)) return hasBad ? "bad" : "plain";
@@ -195,7 +195,7 @@ export function proposeTone(phrase: string, sentence: string, payoff: boolean, h
   return badNews(sentence) ? "plain" : "good";
 }
 
-/** A phrase with the two words said right before it in its sentence ("only 2 in 10 calls"), or the phrase alone. */
+/** A phrase with the two words said right before it in its sentence ("only 2 in 10 dishes"), or the phrase alone. */
 function lead(phrase: string, sentence: string): string {
   const ws = sentence.split(/\s+/).filter(Boolean).map((w) => ({ w }));
   const i = findPhrase(ws, phrase, 0);

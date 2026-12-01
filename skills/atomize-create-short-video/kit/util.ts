@@ -79,3 +79,15 @@ export function copyDir(src: string, dst: string, skip: (rel: string) => boolean
 }
 
 export const round = (v: number, d = 3) => Math.round(v * 10 ** d) / 10 ** d;
+
+/** A relative path with `/` on every system (stored, printed and matched paths; Windows would give `\\`). Pure: tested. */
+export function relPosix(from: string, to: string): string {
+  return toPosix(path.relative(from, to));
+}
+
+export const toPosix = (p: string, sep: string = path.sep) => p.split(sep).join("/");
+
+/** The Python to run: the first of `names` that answers --version (python3, then python), or null. */
+export function findPython(names: string[] = ["python3", "python"], probe: (cmd: string) => boolean = (c) => run(c, ["--version"]).code === 0): string | null {
+  return names.find((n) => probe(n)) ?? null;
+}
