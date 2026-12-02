@@ -21,7 +21,7 @@ Renders, cutouts and model downloads run as background commands with a log, neve
 - Or from any shell: `nohup sh scripts/render_4k_chunks.sh ... > renders/render-4k.log 2>&1 &`.
 - Check on it by reading the log (`tail -n 20 renders/render-4k.log`) and the files on disk, never by trusting the exit code alone.
 - **Unattended runs:** nothing reports a background exit and a background job dies when the run ends, and a foreground command is cut off after a few minutes (10 in Claude Code). So split the job into resumable steps that each finish well inside that limit, or let the runner track it; list it in `pipeline-progress.md` (`references/questions.md`).
-  - **Renders (360p and 4K):** `scripts/render_4k_chunks.sh` with `MAX_CHUNKS=1` and a STEP small enough that one chunk takes about 5 minutes (from the estimate's short range). Each step renders one chunk and ends with `MORE` (exit 3); run the same command again until `DONE`. A chunk cut off twice stops with exit 5 instead of looping: lower STEP.
+  - **Renders (360p and 4K):** `scripts/render_4k_chunks.sh` with `MAX_CHUNKS=1` and a STEP small enough that one chunk takes about 5 minutes (from the estimate's short range). Each step renders one chunk and ends with `MORE` (exit 3); run the same command again until `DONE`. A chunk cut off twice stops with exit 5 instead of looping: run again with a smaller STEP, which keeps the finished chunks.
   - **Cutouts:** one window per step with `matte_onnx.py --start --dur`.
 
 ## Remotion version

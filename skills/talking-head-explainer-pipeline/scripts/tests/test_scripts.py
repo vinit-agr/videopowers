@@ -255,8 +255,8 @@ class ChunkRenderTest(unittest.TestCase):
     def test_resume_redoes_only_the_missing_chunk_and_fresh_starts_clean(self):
         self.render("red")
         chunks = self.out.parent / "chunks-4k-master-4k"
-        (chunks / "chunk1.mp4").unlink()
-        (chunks / "chunk1.mp4.done").unlink()
+        (chunks / "chunk-15-29.mp4").unlink()
+        (chunks / "chunk-15-29.mp4.done").unlink()
         calls, _ = self.render("red")
         self.assertEqual(calls, ["15-29"])
         calls, _ = self.render("red", FRESH="1")
@@ -281,13 +281,19 @@ class ChunkRenderTest(unittest.TestCase):
         calls, _ = self.render("red")
         self.assertEqual(calls, ["0-14", "15-29", "30-39"])
 
-    def test_a_different_step_is_a_different_input(self):
-        self.render("red")
+    def test_a_different_step_keeps_finished_chunks(self):
+        self.render("red", code=3, MAX_CHUNKS="1")
+        self.STEP = 10
+        calls, _ = self.render("red")
+        self.assertEqual(calls, ["15-24", "25-34", "35-39"])
+        listed = (self.out.parent / "chunks-4k-master-4k" / "list.txt").read_text().split("\n")
+        self.assertEqual([l for l in listed if l], ["file 'chunk-0-14.mp4'", "file 'chunk-15-24.mp4'",
+                                                     "file 'chunk-25-34.mp4'", "file 'chunk-35-39.mp4'"])
+        self.assertEqual([self.colour_at(f) for f in (0, 20, 39)], ["red"] * 3)
+        # a full render with another STEP reuses everything
         self.STEP = 20
         calls, _ = self.render("red")
-        self.assertEqual(calls, ["0-19", "20-39"])
-        listed = (self.out.parent / "chunks-4k-master-4k" / "list.txt").read_text().split("\n")
-        self.assertEqual([l for l in listed if l], ["file 'chunk0.mp4'", "file 'chunk1.mp4'"])
+        self.assertEqual(calls, [])
 
     def test_the_soundtrack_must_be_a_render_of_the_same_composition(self):
         short = self.tmp / "short.mp4"
@@ -307,7 +313,7 @@ class ChunkRenderTest(unittest.TestCase):
     def test_without_a_preview_each_chunk_renders_its_own_sound(self):
         calls, _ = self.render("red", preview="-")
         self.assertEqual(calls, ["0-14", "15-29", "30-39"])
-        self.assertTrue((self.out.parent / "chunks-4k-master-4k" / "chunk2.mkv").exists())
+        self.assertTrue((self.out.parent / "chunks-4k-master-4k" / "chunk-30-39.mkv").exists())
         self.assertAlmostEqual(self.seconds("a:0"), self.TOTAL / 30, delta=0.05)
         self.assertAlmostEqual(self.seconds("v:0"), self.TOTAL / 30, delta=0.05)
         # muted chunks with a soundtrack are a different input: rendered again
@@ -331,10 +337,10 @@ class ChunkRenderTest(unittest.TestCase):
         calls, out = self.render("red", code=5, KILL_AT="15-29")
         self.assertEqual(calls, [])
         self.assertIn("smaller STEP", out)
-        # a smaller STEP is a new input: starts clean and finishes
+        # a smaller STEP keeps the finished first chunk and splits the rest
         self.STEP = 10
         calls, _ = self.render("red")
-        self.assertEqual(calls, ["0-9", "10-19", "20-29", "30-39"])
+        self.assertEqual(calls, ["15-24", "25-34", "35-39"])
 
     def test_symlinked_media_config_and_any_part_of_big_files_count(self):
         outside = self.tmp / "footage.mp4"
