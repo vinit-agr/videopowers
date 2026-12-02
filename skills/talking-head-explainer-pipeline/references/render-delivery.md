@@ -53,6 +53,7 @@ npx remotion render build-vN <Video>-vN-Preview renders/<video>_vN_preview_360p_
 4. On a yes, render:
    - **Local: always resumable chunks.** `sh scripts/render_4k_chunks.sh BUNDLE COMP TOTAL_FRAMES PREVIEW.mp4 OUT.mp4` from `motion/`, as a background command.
      - Chunks render muted, finished chunks are kept, and the soundtrack comes from the approved 360p of the same composition. The join doesn't re-encode.
+     - BUNDLE is the bundle folder (`build-vN`). Finished chunks are reused only for the same inputs: the chunk folder (`chunks-4k-<OUT's name>` next to OUT) keeps a fingerprint of the bundle's files and the render settings, and any change, even a revised cut of the same length, clears it and renders everything again. `FRESH=1` always starts clean.
      - A single multi-hour render can die near the end and save nothing.
      - At most 2 lanes × 5 browsers on 24 GB (for example 55 min for 12 min of 4K, against ~3.25 h for a single lane).
    - **Cloud:** its render command at the highest quality, then download only the master (parallel downloads on a slow link crawl).

@@ -5,6 +5,8 @@
   typescript once into a temp folder, and only with no npm or no network is the check skipped)
 - lipsync_check's streamed frame differences equal the old all-in-memory ones; quiet_points never invents a quiet
   point; demo_ramp's segment edges are whole frames counted from the scene start
+- render_4k_chunks.sh (with a stand-in for the Remotion CLI) reuses chunks only for the same inputs: a revised cut
+  of the same length renders again, a crash redoes only the missing chunk, and only this run's chunks are joined
 Skipped with a reason when node, typescript or numpy isn't there.
 Run from the skill folder: python3 -m unittest discover -s scripts/tests"""
 import atexit, importlib.util, json, os, shutil, subprocess, sys, tempfile, unittest
@@ -170,6 +172,107 @@ class DemoRampTest(unittest.TestCase):
         out, notes = dr.plan([[0, 1, 0, 1], [2, 3, 1, 2]], Fraction(30))
         self.assertIsNone(out)
         self.assertIn("contiguous", notes[0])
+
+
+FFMPEG, FFPROBE, SH = shutil.which("ffmpeg"), shutil.which("ffprobe"), shutil.which("sh")
+
+# Stands in for the Remotion CLI: renders the requested frame range as one flat colour, read from the bundle, and
+# logs each call. Called as: render BUNDLE COMP OUT --frames=A-B ...
+FAKE_REMOTION = """#!/bin/sh
+shift; B=$1; OUT=$3; shift 3
+for x in "$@"; do case "$x" in --frames=*) R=${x#--frames=};; esac; done
+A=${R%-*}; Z=${R#*-}; N=$((Z - A + 1))
+echo "$R" >> "$B/../calls.txt"
+ffmpeg -v error -y -f lavfi -i "color=c=$(cat "$B/color.txt"):s=32x18:r=30" -frames:v "$N" -c:v mpeg4 -q:v 2 "$OUT"
+"""
+
+
+@unittest.skipUnless(FFMPEG and FFPROBE and SH, "ffmpeg, ffprobe or sh is missing: the chunk render test is skipped")
+class ChunkRenderTest(unittest.TestCase):
+    """render_4k_chunks.sh reuses finished chunks only for the same inputs, and joins only this run's chunks."""
+    TOTAL, STEP = 40, 15  # three chunks: 0-14, 15-29, 30-39
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.bundle = self.tmp / "build"
+        self.bundle.mkdir()
+        fake = self.tmp / "fake-remotion.sh"
+        fake.write_text(FAKE_REMOTION)
+        self.remotion = f"sh {fake}"
+        self.preview = self.tmp / "preview.mp4"
+        subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=32x18:r=30", "-f", "lavfi",
+                        "-i", "sine=f=440:r=48000", "-frames:v", str(self.TOTAL), "-t", str(self.TOTAL / 30),
+                        "-c:v", "mpeg4", "-c:a", "aac", str(self.preview)], check=True)
+        self.out = self.tmp / "renders" / "master-4k.mp4"
+        self.out.parent.mkdir()
+
+    def render(self, colour, **env):
+        (self.bundle / "color.txt").write_text(colour)
+        calls = self.tmp / "calls.txt"
+        calls.write_text("")
+        r = subprocess.run([SH, str(SCRIPTS / "render_4k_chunks.sh"), str(self.bundle), "Edit", str(self.TOTAL),
+                            str(self.preview), str(self.out), str(self.STEP)], capture_output=True, text=True,
+                           timeout=120, env={**os.environ, "REMOTION": self.remotion, "GL": "swangle", **env})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("DONE", r.stdout)
+        return calls.read_text().split(), r.stdout
+
+    def colour_at(self, frame):
+        px = subprocess.run([FFMPEG, "-v", "error", "-i", str(self.out), "-vf", f"select=eq(n\\,{frame}),scale=1:1",
+                             "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+        r, g, b = px[:3]
+        return "red" if r > 150 and b < 100 else "blue" if b > 150 and r < 100 else f"rgb({r},{g},{b})"
+
+    def test_a_revised_cut_of_the_same_length_is_rendered_again(self):
+        calls, _ = self.render("red")
+        self.assertEqual(calls, ["0-14", "15-29", "30-39"])
+        self.assertEqual([self.colour_at(f) for f in (0, 20, 39)], ["red"] * 3)
+        # same inputs: every chunk is reused
+        calls, _ = self.render("red")
+        self.assertEqual(calls, [])
+        # a revised cut, same frame count: nothing old is reused, and the export shows the new picture
+        calls, out = self.render("blue")
+        self.assertEqual(calls, ["0-14", "15-29", "30-39"])
+        self.assertIn("inputs changed", out)
+        self.assertEqual([self.colour_at(f) for f in (0, 20, 39)], ["blue"] * 3)
+
+    def test_resume_redoes_only_the_missing_chunk_and_fresh_starts_clean(self):
+        self.render("red")
+        chunks = self.out.parent / "chunks-4k-master-4k"
+        (chunks / "chunk1.mp4").unlink()
+        (chunks / "chunk1.mp4.done").unlink()
+        calls, _ = self.render("red")
+        self.assertEqual(calls, ["15-29"])
+        calls, _ = self.render("red", FRESH="1")
+        self.assertEqual(calls, ["0-14", "15-29", "30-39"])
+
+    def test_large_media_is_compared_by_content_not_date(self):
+        big = self.bundle / "public" / "footage.mp4"
+        big.parent.mkdir()
+        with open(big, "wb") as f:  # 60 MB, sparse: only its first and last MB are read
+            f.truncate(60 * 1024 * 1024)
+        self.render("red")
+        # a re-bundle copies the media again: new date, same content, so every chunk is reused
+        copy = self.bundle / "public" / "copy.tmp"
+        shutil.copyfile(big, copy)
+        copy.replace(big)
+        calls, _ = self.render("red")
+        self.assertEqual(calls, [])
+        # different footage of the same size: rendered again
+        with open(big, "r+b") as f:
+            f.seek(-10, os.SEEK_END)
+            f.write(b"new ending")
+        calls, _ = self.render("red")
+        self.assertEqual(calls, ["0-14", "15-29", "30-39"])
+
+    def test_a_different_step_is_a_different_input(self):
+        self.render("red")
+        self.STEP = 20
+        calls, _ = self.render("red")
+        self.assertEqual(calls, ["0-19", "20-39"])
+        listed = (self.out.parent / "chunks-4k-master-4k" / "list.txt").read_text().split("\n")
+        self.assertEqual([l for l in listed if l], ["file 'chunk0.mp4'", "file 'chunk1.mp4'"])
 
 
 if __name__ == "__main__":
