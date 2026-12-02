@@ -4,7 +4,8 @@ The plugin holds the method. Everything about one company (its products,
 niche, buyers, words, speakers and videos) lives in that company's own
 repo, in a folder called the **content workspace**. This file defines how
 skills find it, the format of every file in it, and the first-run setup.
-content-ideation, research-and-outline, script-writing, atomize-extract and atomize-create all follow it.
+content-ideation, research-and-outline, script-writing, atomize-extract, atomize-create,
+atomize-extract-short-video and atomize-create-short-video all follow it.
 
 ## Finding the workspace
 
@@ -245,6 +246,7 @@ and the late packaging step finishes it. Template: `templates/packaging.md`.
 | `script-rounds/NN-speaker.md`, `script-rounds/NN-claude.md` | script-writing (NN = round, from `01`) |
 | `said.md` (optional) | the human: the words of the final cut, when the video wasn't read word for word from `script.md` |
 | `microcontent/` | atomize-extract, atomize-create |
+| `shorts/` (or another folder named with `into`) | atomize-extract-short-video, atomize-create-short-video |
 
 ## Micro content files (atomize)
 
@@ -276,6 +278,34 @@ atomize-extract and atomize-create turn a finished video into LinkedIn posts and
 The visuals use only the brand folder: with nothing in it they render in a neutral style. A font named in `brand.json` must be loadable (an `@font-face` in `brand.css`, or installed), or rendering stops with an error.
 
 **Micro content setup.** On its first run atomize-extract checks these files. When `accounts.md` or the company voice is missing, it offers to write them from the templates. It asks who posts (name, one-line role, own voice or the company's), how many posts each account takes per video, who publishes the article, the words and characters never to use, and two or three past posts the team liked. Facts are never guessed; an open question gets `waiting: <the question>`.
+
+## Shorts
+
+atomize-extract-short-video finds the clips in a finished video and atomize-create-short-video makes them into short vertical videos. Both read only a `## Shorts` section of `videopowers.md`, as `- key: path` lines. Every key is optional; a file key with no line falls back to the default file name at the top of the workspace, and with no workspace the neutral defaults hold.
+
+```markdown
+## Shorts
+- style package: brand/shorts-style/     # the look, in the design skills' format
+- shorts settings: shorts-settings.json  # clip counts, lengths, captions, the maker's keys
+- shorts notes: shorts-notes.md          # who the shorts are for, what never to show, rules learned in review
+- shorts ledger: shorts-ledger.csv       # the used-clips list, written only by the kits
+- shorts feedback log: shorts-feedback.md
+- libraries: editing/libraries.md        # b-roll, music (`music`), sound effects (`sfx`) and logos
+- video service: <name>                  # may generate b-roll, only with the user's OK on the cost
+- music service: <name>                  # may generate a track, only with the user's OK on the price
+```
+
+| Key | Default | Read by |
+|---|---|---|
+| `style package` | none: a plain neutral look | the maker |
+| `shorts settings` | `shorts-settings.json` (template: `atomize-extract-short-video/templates/shorts-settings.json`) | both |
+| `shorts notes` | `shorts-notes.md` (template: `atomize-extract-short-video/templates/shorts-notes.md`) | both |
+| `shorts ledger` | `shorts-ledger.csv`, created on the first add | both |
+| `shorts feedback log` | none | the maker |
+| `libraries` | none | the maker |
+| `video service`, `music service` | none (names, not paths) | the maker |
+
+The `profile` key in `## Paths` adds the never-claim and compliance rules. Every key and setting in full: `references/workspace-settings.md` in each of the two skills.
 
 ## Setup
 

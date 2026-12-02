@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{title}}</title>
+<style>
+/* One phone-width column. Tool chrome: a plain look on purpose. */
+:root { --bg: #f5f5f4; --surface: #ffffff; --ink: #1f1f1f; --muted: #66625d; --line: #e2dfdb;
+  --accent: #2f5bd3; --soft: #e9eefb; --ok: #2f7d4f; --ok-soft: #e4f3ea; --flag: #b4483f; --flag-soft: #fbeae8;
+  --f: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+@media (prefers-color-scheme: dark) { :root { --bg: #151515; --surface: #202020; --ink: #ededed; --muted: #a7a29c;
+  --line: #363433; --accent: #8fb0ff; --soft: #24304d; --ok: #8fd3aa; --ok-soft: #1d3327; --flag: #f0a39b;
+  --flag-soft: #3b2220; color-scheme: dark; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 1rem/1.5 var(--f); }
+.wrap { max-width: 560px; margin: 0 auto; padding: 18px max(14px, env(safe-area-inset-left, 0px)) 48px; }
+h1 { font-size: 1.4rem; line-height: 1.2; margin: 0 0 4px; }
+h2 { font-size: 1.1rem; margin: 30px 0 6px; color: var(--accent); }
+.lede { color: var(--muted); margin: 0; }
+.status { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; font-weight: 600; }
+.status.pending { background: var(--soft); }
+.status.ok { background: var(--ok-soft); color: var(--ok); }
+.howto { margin: 12px 0 0; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.howto p { margin: 0 0 6px; }
+.note { margin: 12px 0 0; padding: 10px 12px; background: var(--flag-soft); color: var(--flag); border-radius: 10px; }
+nav { position: sticky; top: 0; z-index: 3; background: var(--bg); display: flex; gap: 6px; overflow-x: auto; padding: 10px 0; border-bottom: 1px solid var(--line); margin-top: 14px; }
+nav a { flex: none; font-size: 0.85rem; font-weight: 600; color: var(--accent); text-decoration: none; padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+.clip { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 12px; scroll-margin-top: 60px; }
+.head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.cid { font-size: 1.3rem; font-weight: 700; color: var(--accent); }
+.meta { color: var(--muted); font-size: 0.88rem; }
+.total { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+.badge { font-size: 0.75rem; font-weight: 700; border-radius: 999px; padding: 2px 8px; background: var(--soft); }
+.badge.ok { background: var(--ok-soft); color: var(--ok); }
+.badge.no { background: var(--flag-soft); color: var(--flag); }
+video { display: block; width: 100%; max-width: 300px; margin: 10px auto; border-radius: 10px; background: #000; aspect-ratio: 9 / 16; }
+.nopreview { margin: 10px 0; padding: 18px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 10px; }
+.hook { font-size: 1.08rem; font-weight: 650; margin: 8px 0 4px; }
+.scores { display: flex; gap: 6px; flex-wrap: wrap; font-size: 0.85rem; margin: 6px 0; }
+.scores span { background: var(--soft); border-radius: 6px; padding: 2px 8px; }
+dl { margin: 6px 0 0; }
+dt { margin-top: 8px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+dd { margin: 2px 0 0; }
+ol, ul { margin: 4px 0 0; padding-left: 20px; }
+details { margin-top: 8px; }
+summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 0.92rem; }
+.words { white-space: pre-wrap; font-size: 0.92rem; color: var(--muted); }
+table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-top: 6px; }
+td, th { text-align: left; vertical-align: top; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; }
+.warn { color: var(--flag); font-size: 0.88rem; margin: 4px 0 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>{{title}}</h1>
+<p class="lede">{{lede}}</p>
+{{status}}
+{{note}}
+<div class="howto">{{howto}}</div>
+<nav>{{nav}}</nav>
+<h2 id="picks">Picks</h2>
+{{picks}}
+<h2 id="backups">Backups</h2>
+{{backups}}
+<h2 id="others">Not picked and dropped</h2>
+{{others}}
+</div>
+</body>
+</html>

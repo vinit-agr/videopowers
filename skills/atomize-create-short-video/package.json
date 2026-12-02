@@ -1,0 +1,18 @@
+{
+  "name": "videopowers-atomize-create-short-video",
+  "private": true,
+  "engines": { "node": ">=20", "pnpm": ">=11" },
+  "type": "module",
+  "scripts": {
+    "mk": "tsx kit/cli.ts",
+    "smoke": "tsx kit/tests/smoke.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0"
+  }
+}
