@@ -193,4 +193,16 @@ describe("state saves from a long run", () => {
     expect(out.series.B).toEqual({ n: 2, base: 4 });
     expect(out.stills_ok.B).toEqual({ sheet: "s.jpg" });
   });
+
+  it("keep a --force recorded by another command (final during a background draft)", async () => {
+    const { mergeState } = await import("../runstate");
+    const f1 = { id: "C01", cmd: "draft", why: "v4", by: "Sam", note: "go", date: "d" };
+    const f2 = { id: "C02", cmd: "final", why: "no review", by: "Sam", note: "ship it", date: "d" };
+    const start = { rounds: {}, forced: [] } as never;
+    const mem = { rounds: {}, forced: [f1] } as never;
+    const disk = { rounds: {}, forced: [f2] } as never;
+    const out = mergeState(mem, start, disk) as unknown as { forced: unknown[] };
+    expect(out.forced).toEqual([f2, f1]);
+    expect((mergeState({ ...(mem as object), forced: [f1] } as never, start, { rounds: {}, forced: [f1] } as never) as unknown as { forced: unknown[] }).forced).toEqual([f1]);
+  });
 });

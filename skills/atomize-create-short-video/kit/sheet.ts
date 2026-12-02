@@ -131,9 +131,37 @@ export function carrySheets(mk: string, others: string[], tag: string): { id: st
     if (!vs.length) continue;
     const from = `sheet-v${Math.max(...vs)}.jpg`;
     fs.copyFileSync(path.join(dir, from), path.join(dir, `sheet-${tag}.jpg`));
+    // the copy is not new stills: remember where it came from (the stills OK compares the source's time)
+    const carried = path.join(dir, "carried.json");
+    const map = fs.existsSync(carried) ? JSON.parse(fs.readFileSync(carried, "utf8")) : {};
+    map[`sheet-${tag}.jpg`] = from;
+    fs.writeFileSync(carried, JSON.stringify(map, null, 2) + "\n");
     out.push({ id, from });
   }
   return out;
+}
+
+/**
+ * When a sheet's stills were made: a carried sheet (carrySheets) goes back to the sheet it was copied from, so a
+ * copy is never newer than the stills it shows. 0 when the file is missing.
+ */
+export function sheetMadeMs(dir: string, sheet: string): number {
+  const carried = path.join(dir, "carried.json");
+  const map: Record<string, string> = fs.existsSync(carried) ? JSON.parse(fs.readFileSync(carried, "utf8")) : {};
+  const seen = new Set<string>();
+  while (map[sheet] && !seen.has(sheet)) { seen.add(sheet); sheet = map[sheet]; }
+  const f = path.join(dir, sheet);
+  return fs.existsSync(f) ? fs.statSync(f).mtimeMs : 0;
+}
+
+/** A sheet rendered for real under this name is no longer a carried copy. */
+export function forgetCarried(dir: string, sheet: string) {
+  const carried = path.join(dir, "carried.json");
+  if (!fs.existsSync(carried)) return;
+  const map = JSON.parse(fs.readFileSync(carried, "utf8"));
+  if (!(sheet in map)) return;
+  delete map[sheet];
+  fs.writeFileSync(carried, JSON.stringify(map, null, 2) + "\n");
 }
 
 /** The newest stills sheet of a short (by time written), or null. */

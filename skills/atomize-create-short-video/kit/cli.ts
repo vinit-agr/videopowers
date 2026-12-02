@@ -12,6 +12,7 @@
  *   start     check the approval and inputs, set up the studio and the look      --only C01,C04 --test --workspace DIR --footage FILE --no-stills --update
  *             --music-dir DIR, --sfx-dir DIR (the long video's own music and sound effects, when not found in its folder)
  *             --thumbnail FILE (the long video's thumbnail for a thumbnail ending, kept for this run)
+ *             (--no-stills on a run that started with the stills stop needs the user's words: --by NAME --note "...")
  *   cut       cut each clip frame-exact with the lip-sync shifts, pauses tightened, join edges on the measured quiet,
  *             fitted fades, a dissolve at each join (maker.join), a clear frame over short black, loudness
  *   joins     a joins-only listening file per short (MK/<id>/joins.m4a)
@@ -21,9 +22,11 @@
  *   stills    the stills sheet per short at every key moment, plus the fill and panel checks   --tag NAME (default: the next vN)
  *             --approved --by NAME --note "<the user's words>" records the user's OK on the newest sheet (or --tag's)
  *   draft     render a 720x1280 draft, measure it, run every check              --background (log: MK/draft-run.log)
- *             --user-fix "<note>" (a fix the user asked for after the fix rounds: recorded, rendered, checked)  --force
+ *             --user-fix "<note>" --by NAME (a fix the user asked for after the fix rounds: recorded, rendered, checked)
+ *             --force --by NAME --note "<the user's words>" (past the fix rounds, only when the user allows it)
  *   check     run the checks again on the newest draft or final                 --file F
- *   final     render 1080x1920 from the source footage, check, captions file, post scaffold   --force (without a passing review)
+ *   final     render 1080x1920 from the source footage, check, captions file, post scaffold
+ *             --force --by NAME --note "<the user's words>" (without a passing review, only when the user allows it)
  *   post      write the post scaffold, or --lint the filled post texts
  *   credits   write MK/final/credits.md
  *   page      add the shorts to the review page
@@ -53,11 +56,11 @@ import { blobs, contactSheet, contentBox, EAR_WEIGHT, edgesTouched, encoderName,
 import { ACCEPTABLE, derive, payoffSpans, Plan, planPath, ProblemKind, propose, readPlan, stalePlan } from "./plan";
 import { creditsMd, CreditLine, fontNames, lintPost, postScaffold } from "./post";
 import { buildPage, PageShort } from "./page";
-import { carrySheets, keyFrames, layoutReport, newestSheet, nextStillsTag } from "./sheet";
+import { carrySheets, forgetCarried, keyFrames, layoutReport, newestSheet, nextStillsTag, sheetMadeMs } from "./sheet";
 import { checkPackage, installStyle, loadLook, remotionMismatch, StyleInfo } from "./style";
 import { graphicsKeys, graphicsMismatch, installStudio, renderStills, renderVideo, setupStudio, StillJob, typecheck, withRenderLock, writeShort } from "./studio";
-import { claimDraftRun, handDraftRun, liveDraftOwner, releaseDraftRun } from "./draftlock";
-import { approvalBy, approvalProblem, approveStills, stillsGateProblem, pickRun, mergeState, cutSourceChange, draftLimit, finalGate, nextSeries, reviewsSince, rotateLog, roundsUsed, Series, StillsOk, stripFilter, stripPlan } from "./runstate";
+import { claimDraftRun, handDraftRun, isDraftChild, liveDraftOwner, releaseDraftRun } from "./draftlock";
+import { approvalBy, userWords, approvalProblem, approveStills, stillsGateProblem, pickRun, mergeState, cutSourceChange, draftLimit, finalGate, nextSeries, reviewsSince, rotateLog, roundsUsed, Series, StillsOk, stripFilter, stripPlan } from "./runstate";
 import { findPython, readJson, relPosix, run, SKILL, slug, today, writeJson, writeText } from "./util";
 import { creditLineFor, endPreference, findWorkspace, jsonIndexEntry, Keys, LIBRARY_INDEX, libraryEntries, libraryFolders, loadSettings, Settings, tagsFor, thumbnailFile, workspaceKeys } from "./workspace";
 import { AUDIO, Cue, findLongAudio, hookClearFrame, sfxProblems, libraryCandidates, libraryTracks, LongAudio, longVideoCandidates, MusicCandidate, parseCueSheet, parseRoleMap, pickMusic, PlanMusic, PlanSfx, proposeSfx, resolveCueFile, ROLE_MAPS, ROLE_USE, roleFiles, SFX_ROLES, SfxFile, SfxRole, musicStemDb, speechMargin } from "./sound";
@@ -72,10 +75,14 @@ type State = {
   style: StyleInfo;
   footage: string | null;
   stills_stop: boolean;
+  /** Who turned the stills stop off after the run started, and their words (start --no-stills --by --note). */
+  stills_off?: { by: string; note: string; date: string };
+  /** Each --force the user allowed: the gate it passed and their words. */
+  forced?: { id: string; cmd: string; why: string; by: string; note: string; date: string }[];
   started: string;
   rounds: Record<string, number>;
   /** Fixes the user asked for after the fix rounds, per short: the note, the date and the draft version it made. */
-  user_fixes?: Record<string, { note: string; date: string; version: number }[]>;
+  user_fixes?: Record<string, { note: string; by?: string; date: string; version: number }[]>;
   /** The user's OK on each short's stills sheet (`stills --approved`). */
   stills_ok?: Record<string, StillsOk>;
   /** Each short's rebuild series (started by the user's OK on new stills after drafts): its fix rounds count from `base`. */
@@ -190,6 +197,15 @@ async function cmdStart(sh: string, flags: Record<string, string | boolean>) {
   // an earlier start's workspace, footage and shorts hold over a re-run (start --update must never fall back to
   // the neutral look, nor widen the run to every pick)
   const earlier = readJson<any>(path.join(mkDir(sh, test), "state.json"), null);
+  // a re-run rewrites the studio and state.json, which a background draft is rendering from
+  const bg = draftRunningIn(mkDir(sh, test));
+  if (bg) throw new Error(`${bg}: \`start\` waits until it ends (the log ends with "draft run finished"; \`mk status SH\` shows it)`);
+  // the stills stop is set when the run starts; turning it off later needs the user's words, recorded
+  const stopWasOn = Boolean(earlier) && earlier.stills_stop !== false;
+  let stillsOff: { by: string; note: string; date: string } | undefined = earlier?.stills_off;
+  if (flags["no-stills"] && stopWasOn) {
+    stillsOff = { ...userWords(flags.by, flags.note, "start --no-stills on a run that has the stills stop on"), date: today() };
+  }
   const kept = !only.length && Array.isArray(earlier?.ids) ? earlier.ids.filter((x: string) => ap.index.picks.includes(x)) : [];
   let ids = only.length ? only : kept.length ? kept : ap.index.picks;
   if (test && !only.length && !kept.length) ids = ids.slice(0, 1);
@@ -229,11 +245,17 @@ async function cmdStart(sh: string, flags: Record<string, string | boolean>) {
   const prev = fs.existsSync(path.join(mk, "state.json")) ? readJson<State>(path.join(mk, "state.json")) : null;
   const st: State = {
     sh, mk, test, ids, workspace: keys, settings, style, footage,
-    stills_stop: !flags["no-stills"] && settings.maker.stills_stop !== false,
+    // on a run that has the stop on, only --no-stills with the user's words (above) turns it off, not a settings
+    // change; a stop the user turned off stays off; otherwise the flag and the settings decide, as on a first start
+    stills_stop: stopWasOn ? !flags["no-stills"] : earlier?.stills_off ? false : !flags["no-stills"] && settings.maker.stills_stop !== false,
+    stills_off: stillsOff,
     started: prev?.started || today(), rounds: prev?.rounds || {}, user_fixes: prev?.user_fixes || {},
-    stills_ok: prev?.stills_ok || {}, series: prev?.series || {}, thumbnail, music_dir: musicDir, sfx_dir: sfxDir,
+    stills_ok: prev?.stills_ok || {}, series: prev?.series || {}, forced: prev?.forced || [], thumbnail, music_dir: musicDir, sfx_dir: sfxDir,
   };
   saveState(st);
+  if (stillsOff && stillsOff !== earlier?.stills_off) logUserWords(st, "all", `stills stop turned off by ${stillsOff.by}: ${stillsOff.note}`);
+  if (!stopWasOn && earlier?.stills_off) say(`stills stop: stays off (turned off by ${earlier.stills_off.by} on ${earlier.stills_off.date})`);
+  if (stopWasOn && st.stills_stop && settings.maker.stills_stop === false) say(`note: the settings turn the stills stop off, but this run started with it on: it stays on (only the user can turn it off: start --no-stills --by "<their name>" --note "<their words>")`);
 
   say(`approved: ${ap.index.approved!.by} ${ap.index.approved!.date}; making ${ids.join(", ")}${test ? " (test run)" : ""}`);
   say(`workspace: ${keys.root ?? "none (neutral defaults)"}`);
@@ -909,10 +931,17 @@ function approveCmd(st: State, ids: string[], flags: Record<string, unknown>) {
     // new stills approved after drafts (a rebuild the user signed off on): a new series, so its first draft gets its
     // own fix rounds instead of being refused as a late round. Only the user's OK starts one, never plan --fresh.
     const cur = st.series?.[id];
-    const ns = nextSeries(cur, versions(path.join(st.mk, id, "drafts"), id).pop() ?? 0, today());
+    const last = versions(path.join(st.mk, id, "drafts"), id).pop() ?? 0;
+    // only new stills (a sheet made after the newest draft) start a series: approving the same sheet again does not
+    // (a sheet carried from an earlier one, for a round of other shorts, counts by the time of its source)
+    const draftFile = path.join(st.mk, id, "drafts", `${id}-v${last}.mp4`);
+    const newer = sheetMadeMs(path.join(st.mk, id, "stills"), ok.sheet) > (fs.existsSync(draftFile) ? fs.statSync(draftFile).mtimeMs : 0);
+    const ns = nextSeries(cur, last, today(), newer);
     if (ns && ns !== cur) {
       (st.series = st.series || {})[id] = ns;
       say(`${id}: new series r${ns.n} after the approved stills: its first draft is v${ns.base + 1}, with its own ${st.settings.maker.fix_rounds} fix round(s)`);
+    } else if (last > (cur?.base ?? 0) && !newer) {
+      say(`${id}: ${ok.sheet} is older than draft v${last}: the OK is recorded, and the fix rounds already used still count (only new stills start a new series)`);
     }
     const log = st.workspace.feedback_log;
     if (log) {
@@ -948,6 +977,7 @@ function cmdStills(st: State, flags: Record<string, unknown>) {
   }
   for (const id of ids) {
     const sheet = path.join(st.mk, id, "stills", `sheet-${tag}.jpg`);
+    forgetCarried(path.dirname(sheet), `sheet-${tag}.jpg`);
     if (typeof flags.tag === "string" && fs.existsSync(sheet)) say(`${id}: replaces the earlier sheet-${tag}.jpg (leave out --tag to get the next version)`);
     contactSheet(plan[id], sheet, plan[id].length > 16 ? 5 : 4, 360, 640);
     say(`${id}: stills sheet (${plan[id].length} frames, the hook to the last frame) -> ${sheet}`);
@@ -1127,7 +1157,7 @@ const runLog = (st: State) => path.join(st.mk, "draft-run.log");
  * `draft --background`: the same command in a detached process, so no single call waits for the renders (a
  * draft takes minutes per short). Its output goes to MK/draft-run.log, which ends with "draft run finished".
  */
-function draftInBackground(st: State, ids: string[], flags: Record<string, unknown>) {
+function draftInBackground(st: State, ids: string[], flags: Record<string, unknown>, force: { by: string; note: string } | null) {
   // one background run at a time: a second would race the first for version numbers and rename its live log.
   // The lock is claimed in one step before the log is touched or a child starts (draftlock.ts).
   const log = runLog(st);
@@ -1139,12 +1169,17 @@ function draftInBackground(st: State, ids: string[], flags: Record<string, unkno
     const kept = rotateLog(log);
     if (kept) say(`the earlier run's log -> ${kept}`);
     fs.writeFileSync(log, `draft run started ${new Date().toISOString()} for ${ids.join(", ")}\n`);
-    const tsx = path.join(SKILL, "node_modules", ".bin", "tsx");
-    const args = [path.join(SKILL, "kit", "cli.ts"), "draft", st.sh, "--ids", ids.join(","), ...(st.test ? ["--test"] : []), ...(flags.force ? ["--force"] : []),
-      ...(typeof flags["user-fix"] === "string" ? ["--user-fix", flags["user-fix"]] : [])];
+    // node itself runs tsx's own entry, on every platform (node_modules/.bin/tsx is a shell script, which Windows
+    // cannot spawn); without the install, npx elsewhere, and on Windows a refusal (npx is a .cmd there)
+    const tsx = path.join(SKILL, "node_modules", "tsx", "dist", "cli.mjs");
+    const args = [path.join(SKILL, "kit", "cli.ts"), "draft", st.sh, "--ids", ids.join(","), ...(st.test ? ["--test"] : []), ...(force ? ["--force", "--by", force.by, "--note", force.note] : []),
+      ...(typeof flags["user-fix"] === "string" ? ["--user-fix", flags["user-fix"], ...(force ? [] : ["--by", String(flags.by)])] : [])];
     const fd = fs.openSync(log, "a");
-    child = spawn(fs.existsSync(tsx) ? tsx : "npx", fs.existsSync(tsx) ? args : ["tsx", ...args], {
-      detached: true, stdio: ["ignore", fd, fd], env: { ...process.env, MK_DRAFT_RUN: "1", MK_DRAFT_TOKEN: token },
+    const local = fs.existsSync(tsx);
+    // npx on Windows needs the shell, which splits and reinterprets the user's words: refuse instead
+    if (!local && process.platform === "win32") throw new Error(`the skill's packages are not installed (${tsx} is missing): install them in ${SKILL} (pnpm install), then run this again`);
+    child = spawn(local ? process.execPath : "npx", local ? [tsx, ...args] : ["tsx", ...args], {
+      detached: true, windowsHide: true, stdio: ["ignore", fd, fd], env: { ...process.env, MK_DRAFT_RUN: "1", MK_DRAFT_TOKEN: token },
     });
     if (!child.pid) throw new Error("the background draft did not start");
     child.unref();
@@ -1159,18 +1194,38 @@ function draftInBackground(st: State, ids: string[], flags: Record<string, unkno
   say(`wait: check the log every minute or two with short calls (it ends with "draft run finished"), or \`mk status SH\`; never one call longer than 10 min`);
 }
 
+/** A line in the shorts feedback log (when the workspace has one). */
+function logUserWords(st: State, id: string, text: string) {
+  const log = st.workspace.feedback_log;
+  if (!log) return;
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  fs.appendFileSync(log, `- ${today()} ${path.basename(path.dirname(st.sh))} ${id}: ${text}\n`);
+}
+
+/** The user's words for a --force (checked before any work), or null without --force. */
+function forceWords(flags: Record<string, unknown>, what: string) {
+  return flags.force ? userWords(flags.by, flags.note, what) : null;
+}
+
+/** Record a --force the user allowed: in state.json and the shorts feedback log. */
+function recordForce(st: State, id: string, cmd: string, why: string, w: { by: string; note: string }) {
+  (st.forced = st.forced || []).push({ id, cmd, why, ...w, date: today() });
+  saveState(st);
+  logUserWords(st, id, `${cmd} --force (${why}), allowed by ${w.by}: ${w.note}`);
+}
+
 /**
  * A fix the user asked for after the fix rounds: written to the shorts feedback log (when the workspace has one)
  * and to state.json, so `final` accepts the draft it makes once its checks pass. It is not a fix round.
  */
-function recordUserFix(st: State, id: string, note: string, version: number) {
+function recordUserFix(st: State, id: string, note: string, version: number, by: string) {
   st.user_fixes = st.user_fixes || {};
-  (st.user_fixes[id] = st.user_fixes[id] || []).push({ note, date: today(), version });
+  (st.user_fixes[id] = st.user_fixes[id] || []).push({ note, by, date: today(), version });
   saveState(st);
   const log = st.workspace.feedback_log;
   if (log) {
     fs.mkdirSync(path.dirname(log), { recursive: true });
-    fs.appendFileSync(log, `- ${today()} ${path.basename(path.dirname(st.sh))} ${id} v${version}: user-approved fix after the fix rounds: ${note}\n`);
+    fs.appendFileSync(log, `- ${today()} ${path.basename(path.dirname(st.sh))} ${id} v${version}: user-approved fix after the fix rounds, asked by ${by}: ${note}\n`);
   }
 }
 
@@ -1181,10 +1236,14 @@ function userFixFor(st: State, id: string, version: number) {
 
 function cmdDraft(st: State, flags: Record<string, unknown>) {
   const userFix = typeof flags["user-fix"] === "string" ? String(flags["user-fix"]).trim() : "";
-  if (flags["user-fix"] !== undefined && !userFix) throw new Error(`--user-fix takes the user's note: --user-fix "<what the user asked for>"`);
+  if (flags["user-fix"] !== undefined && !userFix) throw new Error(`--user-fix takes the user's note: --user-fix "<what the user asked for>" --by "<the user's name>"`);
+  const fixBy = typeof flags.by === "string" ? flags.by.trim() : "";
+  if (userFix && !fixBy) throw new Error(`--user-fix records a fix the user asked for: add --by "<the user's name>" (the --user-fix text is their words). Never decide it yourself.`);
+  const force = forceWords(flags, "draft --force (a draft past the fix rounds)");
+  const child = isDraftChild(st.mk);
   // the stills stop: a series' first draft needs the user's OK on its newest stills sheet; later drafts only warn
   // (start --no-stills skips the stop on purpose)
-  if (st.stills_stop && !process.env.MK_DRAFT_RUN) {
+  if (st.stills_stop && !child) {
     const refused: string[] = [];
     for (const id of idsOf(st, flags)) {
       const dir = path.join(st.mk, id, "stills"), ok = st.stills_ok?.[id];
@@ -1197,7 +1256,7 @@ function cmdDraft(st: State, flags: Record<string, unknown>) {
     }
     if (refused.length) throw new Error(`stills stop: the first draft waits for the user's OK on the stills\n  ${refused.join("\n  ")}`);
   }
-  if (flags.background) return draftInBackground(st, idsOf(st, flags), flags);
+  if (flags.background) return draftInBackground(st, idsOf(st, flags), flags, force);
   const tc = typecheck(studioOf(st), idsOf(st, flags));
   if (tc) throw new Error(`typecheck failed:\n${tc}`);
   for (const id of idsOf(st, flags)) {
@@ -1209,7 +1268,8 @@ function cmdDraft(st: State, flags: Record<string, unknown>) {
     const v = withRenderLock(() => {
       const v = (versions(dir, id).pop() ?? 0) + 1;
       const maxV = draftLimit(base, st.settings.maker.fix_rounds, (st.user_fixes?.[id] || []).map((x) => x.version));
-      if (v > maxV && !flags.force && !userFix) {
+      if (v > maxV && force && !userFix) recordForce(st, id, "draft", `v${v} past the ${st.settings.maker.fix_rounds} fix round(s)`, force);
+      else if (v > maxV && !userFix) {
         say(`${id}: v${v - 1} was the last fix round${series ? ` of rebuild series r${series.n}` : ""} (at most ${st.settings.maker.fix_rounds}). Stop and ask the user with every open note; ` +
           `when the user asks for a fix, make it and run draft --ids ${id} --user-fix "<their note>".`);
         process.exitCode = 1;
@@ -1217,7 +1277,7 @@ function cmdDraft(st: State, flags: Record<string, unknown>) {
       }
       // a fix the user asked for is recorded whatever the round: final then accepts this draft once its checks pass
       if (userFix) {
-        recordUserFix(st, id, userFix, v);
+        recordUserFix(st, id, userFix, v, fixBy);
         say(`${id}: v${v} is a user-approved fix ("${userFix}"), not a fix round: final accepts it once its checks pass, without a fresh review`);
       }
       const raw = path.join(dir, `${id}-v${v}.raw.mp4`);
@@ -1255,6 +1315,7 @@ function cmdDraft(st: State, flags: Record<string, unknown>) {
   }
   sayRunNotes();
   if (process.env.MK_DRAFT_RUN) {
+    // always written, so a poll of the log ends even if the lock was lost; the release needs the token
     say(`draft run finished ${new Date().toISOString()}`);
     releaseDraftRun(st.mk, process.env.MK_DRAFT_TOKEN); // only this run's own lock
   }
@@ -1294,6 +1355,7 @@ function latestReview(st: State, id: string): { verdict: string; score: number |
 }
 
 function cmdFinal(st: State, flags: Record<string, unknown>) {
+  const force = forceWords(flags, "final --force (a final without a passing review)");
   const tc = typecheck(studioOf(st), idsOf(st, flags));
   if (tc) throw new Error(`typecheck failed:\n${tc}`);
   for (const id of idsOf(st, flags)) {
@@ -1302,8 +1364,8 @@ function cmdFinal(st: State, flags: Record<string, unknown>) {
     const uf = dv ? userFixFor(st, id, dv) : null;
     const checks = dv ? readJson<any>(path.join(st.mk, id, "drafts", `${id}-v${dv}-checks.json`), null as any) : null;
     const gate = finalGate({ draft: dv, review: rev ? { verdict: rev.verdict, version: Number(/\d+/.exec(rev.file)![0]) } : null, userFix: uf ? uf.note : null, checks });
-    if (!gate.ok && !flags.force) {
-      say(`${id}: final not rendered: ${gate.why} (--force renders anyway)`);
+    if (!gate.ok && !force) {
+      say(`${id}: final not rendered: ${gate.why} (only the user can allow it anyway: --force --by "<their name>" --note "<their words>")`);
       process.exitCode = 1;
       continue;
     }
@@ -1320,6 +1382,8 @@ function cmdFinal(st: State, flags: Record<string, unknown>) {
     writeText(srtFile, srt(d.pages, d.fps));
     writePostScaffold(st, id);
     const { results, out: co } = runChecks(st, id, out, true);
+    // recorded once the final exists
+    if (!gate.ok && force) recordForce(st, id, "final", gate.why, force);
     say(`${id}: final -> ${out}; captions -> ${srtFile}`);
     printChecks(id, results, co);
   }
@@ -1447,11 +1511,11 @@ function cmdHandover(st: State) {
 }
 
 /**
- * While a background draft runs, `apply`, `stills` and a foreground `draft` stop: they would change or bundle the
+ * While a background draft runs, `start`, `cut`, `joins`, `apply`, `stills` and a foreground `draft` stop: they would change or bundle the
  * data the run is rendering (`stills --approved` only records an OK, and goes on).
  */
 function refuseWhileDrafting(st: State, cmd: string, flags: Record<string, unknown>) {
-  if (process.env.MK_DRAFT_RUN || !["apply", "stills", "draft"].includes(cmd)) return;
+  if (isDraftChild(st.mk) || !["apply", "stills", "draft", "cut", "joins"].includes(cmd)) return;
   if (cmd === "stills" && flags.approved) return;
   if (cmd === "draft" && flags.background) return; // draftInBackground says so itself
   const bg = draftRunning(st);
@@ -1459,8 +1523,12 @@ function refuseWhileDrafting(st: State, cmd: string, flags: Record<string, unkno
 }
 
 function draftRunning(st: State): string | null {
-  const log = runLog(st);
-  const o = liveDraftOwner(st.mk, fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "");
+  return draftRunningIn(st.mk);
+}
+
+function draftRunningIn(mk: string): string | null {
+  const log = path.join(mk, "draft-run.log");
+  const o = liveDraftOwner(mk, fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "");
   return o ? `drafts rendering in the background (pid ${o.pid}, log ${log})` : null;
 }
 
@@ -1618,7 +1686,7 @@ async function main() {
   if (cmd === "start") return cmdStart(sh, flags);
   if (cmd === "look") return cmdLook(sh, flags);
   const st = loadState(sh, flags.test === undefined ? undefined : Boolean(flags.test));
-  if (process.env.MK_DRAFT_RUN) DRAFT_RUN_MK = st.mk;
+  if (isDraftChild(st.mk)) DRAFT_RUN_MK = st.mk;
   refuseWhileDrafting(st, cmd, flags);
   switch (cmd) {
     case "cut": return cmdCut(st, flags);

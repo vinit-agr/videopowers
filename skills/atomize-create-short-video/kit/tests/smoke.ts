@@ -16,9 +16,9 @@ const root = path.join(os.tmpdir(), "shorts-maker-smoke");
 const t0 = Date.now();
 const { sh, workspace } = writeFixture(root, true);
 const kit = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const TSX = path.join(kit, "..", "node_modules", ".bin", "tsx");
+const TSX = path.join(kit, "..", "node_modules", "tsx", "dist", "cli.mjs");
 const mkAsync = (...args: string[]) => new Promise<{ code: number; out: string }>((resolve) => {
-  const p = spawn(TSX, [path.join(kit, "cli.ts"), ...args], { stdio: ["ignore", "pipe", "pipe"] });
+  const p = spawn(process.execPath, [TSX, path.join(kit, "cli.ts"), ...args], { stdio: ["ignore", "pipe", "pipe"] });
   let out = "";
   p.stdout.on("data", (d) => { out += d; });
   p.stderr.on("data", (d) => { out += d; });
@@ -26,7 +26,7 @@ const mkAsync = (...args: string[]) => new Promise<{ code: number; out: string }
 });
 const mk = (...args: string[]) => {
   const t = Date.now();
-  const r = must(path.join(kit, "..", "node_modules", ".bin", "tsx"), [path.join(kit, "cli.ts"), ...args], { stdio: ["ignore", "pipe", "pipe"] });
+  const r = must(process.execPath, [TSX, path.join(kit, "cli.ts"), ...args], { stdio: ["ignore", "pipe", "pipe"] });
   process.stdout.write(`$ mk ${args.join(" ")}  (${((Date.now() - t) / 1000).toFixed(1)} s)\n${r.stdout}`);
   return r.stdout;
 };
@@ -82,9 +82,11 @@ const draftTwiceAtOnce = async (label: string) => {
   if (started.length !== 1 || !/drafts rendering in the background/.test(refused[0]?.out ?? "")) {
     throw new Error(`${label}: expected exactly one background draft to start: ${started.length} started`);
   }
-  const blocked = run(TSX, [path.join(kit, "cli.ts"), "apply", sh, "--ids", "C01"]);
-  if (blocked.code === 0 || !/waits until it ends/.test(blocked.stderr)) throw new Error(`apply ran during a background draft:\n${blocked.stdout}${blocked.stderr}`);
-  process.stdout.write("$ mk apply (during the draft): refused, as it should be\n");
+  for (const cmd of ["apply", "cut", "start"]) {
+    const blocked = run(process.execPath, [TSX, path.join(kit, "cli.ts"), cmd, sh, ...(cmd === "apply" ? ["--ids", "C01"] : [])]);
+    if (blocked.code === 0 || !/waits until it ends/.test(blocked.stderr)) throw new Error(`${cmd} ran during a background draft:\n${blocked.stdout}${blocked.stderr}`);
+  }
+  process.stdout.write("$ mk apply, cut, start (during the draft): refused, as they should be\n");
   for (const until = Date.now() + 15 * 60_000; ;) {
     const log = fs.existsSync(runLog) ? fs.readFileSync(runLog, "utf8") : "";
     if (/draft run finished/.test(log)) {
@@ -105,7 +107,19 @@ const draft = path.join(sh, "maker", "C01", "drafts", "C01-v2.mp4");
 const sheet = path.join(sh, "maker", "C01", "stills", "sheet-smoke.jpg");
 for (const f of [draft, sheet]) if (!fs.existsSync(f)) throw new Error(`missing ${f}`);
 const checks = JSON.parse(fs.readFileSync(draft.replace(/\.mp4$/, "-checks.json"), "utf8"));
-mk("final", sh, "--force");
+// steps only the user can allow: refused without their words, recorded with them
+const cliRun = (...args: string[]) => run(process.execPath, [TSX, path.join(kit, "cli.ts"), ...args]);
+for (const args of [["final", sh, "--force"], ["start", sh, "--no-stills"]]) {
+  const r = cliRun(...args);
+  if (r.code === 0 || !/needs the user's own words/.test(r.stderr)) throw new Error(`mk ${args.join(" ")} ran without the user's words:\n${r.stdout}${r.stderr}`);
+}
+process.stdout.write("$ mk final --force, start --no-stills (without the user's words): refused, as they should be\n");
+// the same stills approved again after the drafts: no new series
+const again = mk("stills", sh, "--approved", "--by", "smoke test", "--note", "stills ok again");
+if (!/older than draft v2/.test(again) || /new series r\d/.test(again)) throw new Error(`approving the same sheet again started a new series:\n${again}`);
+mk("final", sh, "--force", "--by", "smoke test", "--note", "render the final anyway");
+const forced = JSON.parse(fs.readFileSync(path.join(sh, "maker", "state.json"), "utf8")).forced ?? [];
+if (!forced.some((f: { cmd: string; by: string }) => f.cmd === "final" && f.by === "smoke test")) throw new Error("final --force was not recorded");
 const fin = fs.readdirSync(path.join(sh, "maker", "final")).find((n) => n.endsWith(".mp4"));
 if (!fin) throw new Error("no final");
 mk("page", sh);

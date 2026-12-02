@@ -397,10 +397,11 @@ def cmd_fresh(a) -> int:
     results, cands = run_check(sh)
     words = R.read_json(sh / "words.json")
     want = set(_ids(a.ids))
+    judged = R.read_json(sh / "fresh-viewer.json", {}) or {}
     out = sh / "fresh-viewer"
     out.mkdir(exist_ok=True)
     clips_md = ["# Clips", "", "Each clip: the line on screen from the first frame, then the spoken words. Nothing else.", ""]
-    if want:
+    if want or judged:
         clips_md[-1:-1] = ["", "A re-test: this file holds only the clips to test again. Update only their entries in "
                            "fresh-viewer.json and keep every other entry as it is.", ""]
     pay_md = ["# Payoffs", "", "Open this only after every clip has its `learned` line.", ""]
@@ -408,13 +409,12 @@ def cmd_fresh(a) -> int:
     missing = sorted(want - {r["id"] for r in results})
     if missing:
         raise Stop(f"not candidates: {', '.join(missing)}")
-    retests = count_retests(sh, want)
-    for r in results:
-        if want and r["id"] not in want:
-            continue
-        others = [f for f in r["fails"] if not f.startswith("fresh viewer")]
-        if others or not r.get("pieces"):
-            continue
+    # the clips this run tests: the --ids, or without them every passing clip the fresh viewer has not judged in
+    # its current form (an unchanged clip keeps its verdict). A clip already judged counts as a re-test.
+    tested = [r for r in results if r.get("pieces") and not [f for f in r["fails"] if not f.startswith("fresh viewer")]
+              and (r["id"] in want if want else (judged.get(r["id"]) or {}).get("hash") != r["fresh_hash"])]
+    retests = count_retests(sh, {r["id"] for r in tested})
+    for r in tested:
         c = cands[r["id"]]
         h = r["fresh_hash"]
         clips_md += [f"## {r['id']} (hash {h})", "", f"On screen: {c.get('hook_title', '')}", "",
@@ -427,7 +427,7 @@ def cmd_fresh(a) -> int:
     (out / "clips.md").write_text("\n".join(clips_md))
     (out / "payoffs.md").write_text("\n".join(pay_md))
     print(f"{n} clips for the fresh viewer: {out / 'clips.md'} (then {out / 'payoffs.md'}); "
-          f"it writes {sh / 'fresh-viewer.json'}" + (" (a re-test: it keeps the other entries)" if want else ""))
+          f"it writes {sh / 'fresh-viewer.json'}" + (" (a re-test: it keeps the other entries)" if want or judged else ""))
     if retests:
         print("re-tests: " + ", ".join(f"{i} {k} of {MAX_RETESTS}" for i, k in sorted(retests.items())))
     return 0

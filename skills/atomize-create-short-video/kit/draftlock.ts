@@ -5,7 +5,8 @@
  * starts a child, hands it to the child it starts (same token, the child's pid), and only the holder of that token
  * removes it. Every read-check-write happens under a short mutex (the MK/draft-run.claim folder, made atomically),
  * so two runs started at the same moment cannot both pass the check, and a stale owner is taken over only once.
- * While an owner is live, `apply`, `stills` and a foreground `draft` stop (cli.ts, refuseWhileDrafting).
+ * While an owner is live, `start`, `cut`, `joins`, `apply`, `stills` and a foreground `draft` stop (cli.ts,
+ * refuseWhileDrafting). Without a process start time to compare (Windows), a lock ends after 6 h.
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -73,8 +74,10 @@ export function liveDraftOwner(mk: string, log = "", isAlive?: (pid: number) => 
   const o = readDraftOwner(mk);
   if (!o || !Number.isFinite(o.pid) || o.pid <= 0) return null;
   if (!o.token && /draft run finished[^\n]*\s*$/.test(log)) return null;
-  // no age limit here (no `at` passed): a long background run is still the owner while its process lives
-  if (staleLock({ pid: o.pid, started: o.started }, Date.now(), isAlive)) return null;
+  // No age limit while the process start time is known: a long background run is still the owner while its
+  // process lives. Without one (Windows has none to read, or an old file) a reused pid could hold the lock forever,
+  // so the lock then ends after LOCK_MAX_AGE_MS.
+  if (staleLock({ pid: o.pid, started: o.started, at: o.started ? undefined : o.at }, Date.now(), isAlive)) return null;
   return o;
 }
 
@@ -100,6 +103,15 @@ export function handDraftRun(mk: string, token: string, pid: number): boolean {
     writeOwner(mk, { pid, started: processStart(pid), token, at: Date.now() });
     return true;
   });
+}
+
+/**
+ * True only in the background draft this lock was handed to: MK_DRAFT_RUN set and its token the one in the lock.
+ * The environment alone never skips a gate.
+ */
+export function isDraftChild(mk: string): boolean {
+  const token = process.env.MK_DRAFT_TOKEN;
+  return Boolean(process.env.MK_DRAFT_RUN && token && readDraftOwner(mk)?.token === token);
 }
 
 /** Release the lock: only its holder (the same token) removes it. True when it was removed. */

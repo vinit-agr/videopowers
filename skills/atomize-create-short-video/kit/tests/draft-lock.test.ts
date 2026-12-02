@@ -7,11 +7,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { claimDraftRun, draftPidFile, handDraftRun, liveDraftOwner, readDraftOwner, releaseDraftRun } from "../draftlock";
+import { claimDraftRun, draftPidFile, handDraftRun, isDraftChild, liveDraftOwner, readDraftOwner, releaseDraftRun } from "../draftlock";
+import { LOCK_MAX_AGE_MS, processStart } from "../studio";
 import { SKILL } from "../util";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "mk-lock-"));
-const TSX = path.join(SKILL, "node_modules", ".bin", "tsx");
+// node runs tsx's own entry, as the background draft does (works on Windows too)
+const TSX = path.join(SKILL, "node_modules", "tsx", "dist", "cli.mjs");
 
 describe("the background draft lock", () => {
   it("lets one claim in, refuses the next, and frees only for its own token", () => {
@@ -73,12 +75,44 @@ describe("the background draft lock", () => {
     }
   });
 
+  it("ends a lock with no process start time (Windows has none to read) after the age limit", () => {
+    const mk = tmp();
+    const live = () => true; // the pid is alive, but it may be another process by now
+    fs.writeFileSync(draftPidFile(mk), JSON.stringify({ pid: 4242, started: null, token: "t", at: Date.now() - 60_000 }));
+    expect(liveDraftOwner(mk, "", live)?.token).toBe("t");
+    fs.writeFileSync(draftPidFile(mk), JSON.stringify({ pid: 4242, started: null, token: "t", at: Date.now() - LOCK_MAX_AGE_MS - 1 }));
+    expect(liveDraftOwner(mk, "", live)).toBeNull();
+    // with a start time, a long run keeps the lock while its process lives
+    fs.writeFileSync(draftPidFile(mk), JSON.stringify({ pid: process.pid, started: processStart(process.pid), token: "t", at: 1 }));
+    expect(liveDraftOwner(mk, "", live)?.token).toBe("t");
+  });
+
+  it("treats only the run holding the lock as the background draft, never the environment alone", () => {
+    const mk = tmp();
+    const env = { run: process.env.MK_DRAFT_RUN, token: process.env.MK_DRAFT_TOKEN };
+    try {
+      process.env.MK_DRAFT_RUN = "1";
+      delete process.env.MK_DRAFT_TOKEN;
+      expect(isDraftChild(mk)).toBe(false);
+      const { owner } = claimDraftRun(mk);
+      process.env.MK_DRAFT_TOKEN = "made-up";
+      expect(isDraftChild(mk)).toBe(false);
+      process.env.MK_DRAFT_TOKEN = owner.token;
+      expect(isDraftChild(mk)).toBe(true);
+      delete process.env.MK_DRAFT_RUN;
+      expect(isDraftChild(mk)).toBe(false);
+    } finally {
+      if (env.run === undefined) delete process.env.MK_DRAFT_RUN; else process.env.MK_DRAFT_RUN = env.run;
+      if (env.token === undefined) delete process.env.MK_DRAFT_TOKEN; else process.env.MK_DRAFT_TOKEN = env.token;
+    }
+  });
+
   it("gives the lock to exactly one of several runs started at the same moment", async () => {
     expect(fs.existsSync(TSX)).toBe(true);
     const mk = tmp();
     // every claimant stays alive until all have reported, so the winner's claim stays live throughout
     const procs = Array.from({ length: 6 }, () =>
-      spawn(TSX, [path.join(SKILL, "kit", "tests", "claim-child.ts"), mk, "15000"], { stdio: ["ignore", "pipe", "pipe"] }));
+      spawn(process.execPath, [TSX, path.join(SKILL, "kit", "tests", "claim-child.ts"), mk, "15000"], { stdio: ["ignore", "pipe", "pipe"] }));
     let runs: string[];
     try {
       runs = await Promise.all(procs.map((p) => new Promise<string>((resolve, reject) => {
@@ -105,5 +139,19 @@ describe("refuseWhileDrafting uses the lock", () => {
     expect(bg.indexOf("claimDraftRun(")).toBeLessThan(bg.indexOf("rotateLog("));
     expect(bg.indexOf("claimDraftRun(")).toBeLessThan(bg.indexOf("spawn("));
     expect(cli).not.toMatch(/rmSync\(path\.join\(st\.mk, "draft-run\.pid"\)/);
+    // node runs tsx's entry (a .bin shell script cannot be spawned on Windows)
+    expect(bg).toContain('"tsx", "dist", "cli.mjs"');
+    expect(bg).toContain("process.execPath");
+    expect(bg).not.toContain('".bin"');
+  });
+
+  it("refuses every command that changes what a running draft renders, start included", () => {
+    const cli = fs.readFileSync(path.join(SKILL, "kit", "cli.ts"), "utf8");
+    const refuse = cli.slice(cli.indexOf("function refuseWhileDrafting"), cli.indexOf("function draftRunning("));
+    for (const c of ["apply", "stills", "draft", "cut", "joins"]) expect(refuse).toContain(`"${c}"`);
+    const start = cli.slice(cli.indexOf("async function cmdStart"), cli.indexOf("setupStudio("));
+    expect(start).toContain("draftRunningIn(");
+    // the gates trust the lock's token, not MK_DRAFT_RUN alone
+    expect(cli).not.toMatch(/stills_stop && !process\.env\.MK_DRAFT_RUN/);
   });
 });

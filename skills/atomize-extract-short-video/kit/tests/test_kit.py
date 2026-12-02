@@ -828,6 +828,20 @@ class FlowTest(unittest.TestCase):
             self.assertIn("only the clips to test again", retest)
             self.assertNotIn("## C01", retest)
             self.assertEqual(finder.main(["fresh", str(sh), "--ids", "C99"]), 1)
+            # without --ids: an unchanged clip keeps its verdict and is not sent again (no re-test used)
+            self.assertEqual(finder.main(["fresh", str(sh)]), 0)
+            self.assertNotIn("## C0", (sh / "fresh-viewer" / "clips.md").read_text())
+            self.assertEqual(R.read_json(sh / "fresh-viewer" / "retests.json"), {"C02": 1})
+            # a changed clip is sent again and counts as a re-test, so the cap holds either way
+            judged = R.read_json(sh / "fresh-viewer.json")
+            for k in judged:
+                judged[k]["hash"] = "an-earlier-version"
+            R.write_json(sh / "fresh-viewer.json", judged)
+            self.assertEqual(finder.main(["fresh", str(sh)]), 0)
+            self.assertIn("## C01", (sh / "fresh-viewer" / "clips.md").read_text())
+            self.assertEqual(R.read_json(sh / "fresh-viewer" / "retests.json"), {"C01": 1, "C02": 2})
+            self.assertEqual(finder.main(["fresh", str(sh)]), 1)  # C02 would be its third
+            R.write_json(sh / "fresh-viewer.json", {k: {**v, "hash": hashes[k]} for k, v in judged.items()})
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(finder.main(["pick", str(sh), "--dry-run"]), 0)

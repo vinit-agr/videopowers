@@ -54,24 +54,34 @@ export function stillsGateProblem(dir: string, ok: StillsOk | null | undefined, 
   return approvalProblem(dir, ok);
 }
 
-/** `stills --approved` records only the user's OK: who said it and their words, both given, never a default. */
-export function approvalBy(by: unknown, note: unknown): { by: string; note: string } {
+/**
+ * The user's own words for a step only they can allow (`what`): who said it and their words, both given, never a
+ * default.
+ */
+export function userWords(by: unknown, note: unknown, what: string): { by: string; note: string } {
   const b = typeof by === "string" ? by.trim() : "";
   const n = typeof note === "string" ? note.trim() : "";
   if (!b || !n) {
-    throw new Error(`stills --approved records the user's own OK: pass --by "<the user's name>" and --note "<their words>". ` +
-      `Never approve stills yourself: show the user the sheets and wait for their answer.`);
+    throw new Error(`${what} needs the user's own words: pass --by "<the user's name>" and --note "<their words>". ` +
+      `Never decide it yourself: ask the user and wait for their answer.`);
   }
   return { by: b, note: n };
 }
 
+/** `stills --approved` records only the user's OK: never approve stills yourself. */
+export function approvalBy(by: unknown, note: unknown): { by: string; note: string } {
+  return userWords(by, note, "stills --approved (the user's OK on the sheets)");
+}
+
 /**
- * The series after a stills OK (`stills --approved`): a new one when the short has drafts made since the current series began (so
- * the rebuild gets its own fix rounds and its reviewer only the reviews since), else the current one unchanged.
+ * The series after a stills OK (`stills --approved`): a new one when the short has drafts made since the current
+ * series began and the approved sheet is newer than the newest draft (new stills: a rebuild, which gets its own fix
+ * rounds and its reviewer only the reviews since), else the current one unchanged. Approving the same sheet again
+ * never starts one.
  */
-export function nextSeries(cur: Series | null | undefined, lastDraft: number, date: string): Series | null {
+export function nextSeries(cur: Series | null | undefined, lastDraft: number, date: string, sheetIsNewer = true): Series | null {
   const base = cur?.base ?? 0;
-  if (lastDraft <= base) return cur ?? null;
+  if (lastDraft <= base || !sheetIsNewer) return cur ?? null;
   return { n: (cur?.n ?? 1) + 1, base: lastDraft, date };
 }
 
@@ -167,6 +177,8 @@ export function stripFilter(p: { step: number; cols: number; rows: number }, wid
 }
 
 const PER_SHORT = ["rounds", "user_fixes", "stills_ok", "series"] as const;
+/** Lists that two runs may each add to: merged as a union, so one run never drops the other's entries. */
+const ADDED = ["forced"] as const;
 
 /**
  * The state to write: for the per-short records, an entry this process did not change keeps what is on disk now,
@@ -187,6 +199,11 @@ export function mergeState<S extends object>(mem: S, start: S | undefined, disk:
       }
     }
     (out as Record<string, unknown>)[k] = merged;
+  }
+  for (const k of ADDED) {
+    const all = [...(((disk as Record<string, unknown>)[k] as unknown[]) || []), ...(((mem as Record<string, unknown>)[k] as unknown[]) || [])];
+    const seen = new Set<string>();
+    (out as Record<string, unknown>)[k] = all.filter((x) => { const j = JSON.stringify(x); return seen.has(j) ? false : (seen.add(j), true); });
   }
   return out;
 }

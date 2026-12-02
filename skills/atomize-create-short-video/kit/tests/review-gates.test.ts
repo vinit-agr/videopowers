@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { approvalBy, approveStills, stillsGateProblem } from "../runstate";
+import { approvalBy, approveStills, stillsGateProblem, userWords } from "../runstate";
 import { SKILL } from "../util";
 
 const touch = (f: string, t: number) => { fs.writeFileSync(f, "x"); fs.utimesSync(f, t, t); };
@@ -35,6 +35,10 @@ describe("stills --approved records only the user's OK", () => {
       expect(() => approvalBy(by, note)).toThrow(/--by .* --note/);
     }
     expect(approvalBy(" Sam ", " sheets look good ")).toEqual({ by: "Sam", note: "sheets look good" });
+    // the same rule for every step only the user can allow: --force, and turning the stills stop off mid-run
+    expect(() => userWords(undefined, "go", "final --force")).toThrow(/final --force needs the user's own words/);
+    expect(() => userWords("Sam", true, "final --force")).toThrow(/--by .* --note/);
+    expect(userWords("Sam", "render it anyway", "final --force")).toEqual({ by: "Sam", note: "render it anyway" });
   });
 
   it("starts a new series only from the stills OK, never from plan --fresh", () => {

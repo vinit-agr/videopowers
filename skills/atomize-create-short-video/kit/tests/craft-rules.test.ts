@@ -16,7 +16,7 @@ import { balanceResult, geometryChecks, openFrames } from "../checks";
 import { buildCutList, keyBefore, outWords, pictureFilter } from "../cut";
 import { edgesTouchedOf } from "../media";
 import { changeBudget, derive, layoutTimeline, momentOpens, Plan, propose } from "../plan";
-import { carrySheets, keyFrames, layoutReport } from "../sheet";
+import { carrySheets, forgetCarried, keyFrames, layoutReport, sheetMadeMs } from "../sheet";
 import { renderArgs } from "../studio";
 import { DEFAULT_SETTINGS, Settings, tagsFor } from "../workspace";
 import { clipFixture, CLASSIC } from "./fixture";
@@ -238,6 +238,18 @@ describe("one stills version per round", () => {
     expect(fs.readFileSync(path.join(mk, "C04", "stills", "sheet-v10.jpg"), "utf8")).toBe("C04 v9");
     expect(carrySheets(mk, ["C04"], "v10")).toEqual([]);
     expect(carrySheets(mk, ["C12"], "C12-build")).toEqual([]);
+    // a carried copy is not new stills: it dates from its source, through a chain of carries too
+    const dir = path.join(mk, "C04", "stills");
+    const old = new Date("2020-01-01T00:00:00Z");
+    fs.utimesSync(path.join(dir, "sheet-v9.jpg"), old, old);
+    carrySheets(mk, ["C04"], "v11");
+    expect(sheetMadeMs(dir, "sheet-v11.jpg")).toBe(old.getTime());
+    expect(sheetMadeMs(dir, "sheet-v10.jpg")).toBe(old.getTime());
+    expect(sheetMadeMs(dir, "sheet-v8.jpg")).toBe(fs.statSync(path.join(dir, "sheet-v8.jpg")).mtimeMs);
+    expect(sheetMadeMs(dir, "missing.jpg")).toBe(0);
+    // rendered for real under a carried name: its own time again
+    forgetCarried(dir, "sheet-v11.jpg");
+    expect(sheetMadeMs(dir, "sheet-v11.jpg")).toBe(fs.statSync(path.join(dir, "sheet-v11.jpg")).mtimeMs);
     fs.rmSync(mk, { recursive: true, force: true });
   });
 });

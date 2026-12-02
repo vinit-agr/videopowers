@@ -51,6 +51,9 @@ describe("a rebuild starts a new series (plan --fresh after drafts)", () => {
     expect(s2).toEqual({ n: 2, base: 3, date: "d" });
     expect(nextSeries(s2, 3, "e")).toBe(s2);
     expect(nextSeries(s2, 5, "e")).toEqual({ n: 3, base: 5, date: "e" });
+    // the same sheet approved again (older than the newest draft): no new series, the rounds still count
+    expect(nextSeries(s2, 5, "e", false)).toBe(s2);
+    expect(nextSeries(null, 3, "d", false)).toBeNull();
     // first build: v1 + 2 fix rounds; the rebuild after v3: v4 + 2 fix rounds, plus a user fix made in it
     expect(draftLimit(0, 2, [])).toBe(3);
     expect(draftLimit(3, 2, [])).toBe(6);
