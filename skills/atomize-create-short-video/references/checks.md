@@ -1,6 +1,6 @@
 # Checks
 
-`apply` runs the plan lint and the geometry checks; `stills` adds the balance and panel checks; `draft` warns when a short's newest stills sheet is not the one the user approved (`stills --approved`); `draft`, `final` and `check` run everything on the rendered file and write `<file>-checks.json`. An error stops the short; a warning is read and either fixed or accepted with a reason you can give the user.
+`apply` runs the plan lint and the geometry checks; `stills` adds the balance and panel checks; `draft` refuses a series' first draft until the user has approved its newest stills sheet (`stills --approved --by --note`), and later warns when the newest sheet is not the approved one; `draft`, `final` and `check` run everything on the rendered file and write `<file>-checks.json`. An error stops the short; a warning is read and either fixed or accepted with a reason you can give the user.
 
 `apply` has no `--force`. `apply --accept captions` (or `hook`) lets that one kind of error through and still runs every other check; numbers, anchors, named things and the rest can never be accepted. The caption pager is built so its own pages pass the caption rules, so `--accept captions` should never be needed: if it is, that is a kit bug to report.
 

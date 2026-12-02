@@ -5,13 +5,14 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { must } from "../util";
 import { writeFixture } from "./fixture";
 
 const root = path.join(os.tmpdir(), "shorts-maker-smoke");
 const t0 = Date.now();
 const { sh, workspace } = writeFixture(root, true);
-const kit = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const kit = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const mk = (...args: string[]) => {
   const t = Date.now();
   const r = must(path.join(kit, "..", "node_modules", ".bin", "tsx"), [path.join(kit, "cli.ts"), ...args], { stdio: ["ignore", "pipe", "pipe"] });
@@ -58,6 +59,8 @@ mk("music", sh);
 mk("sfx", sh, "--set");
 mk("apply", sh, "--ids", "C01");
 mk("stills", sh, "--tag", "smoke");
+// the first draft waits for the user's OK on the stills: record a stand-in OK, as the user would give it
+mk("stills", sh, "--approved", "--by", "smoke test", "--note", "stills ok");
 mk("draft", sh);
 const draft = path.join(sh, "maker", "C01", "drafts", "C01-v1.mp4");
 const sheet = path.join(sh, "maker", "C01", "stills", "sheet-smoke.jpg");

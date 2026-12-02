@@ -4,11 +4,13 @@
 // entry (optional, relative to the studio): the toolkit's entry with only the shorts in this job; else src/index.ts.
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { bundle } from "@remotion/bundler";
 import { openBrowser, renderStill, selectComposition } from "@remotion/renderer";
 
 const job = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+// fileURLToPath, never URL.pathname: that keeps %20 for spaces and a leading slash before a Windows drive;
 const serveUrl = await bundle({
   entryPoint: path.join(root, job.entry ?? "src/index.ts"), publicDir: path.join(root, "public"),
   // the toolkit's private temp folder for this render, removed after it

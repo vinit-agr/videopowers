@@ -868,3 +868,25 @@ class FlowTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RetestLimitTest(unittest.TestCase):
+    """The fresh viewer re-tests a clip at most twice; a clip's first test is free."""
+
+    def setUp(self):
+        self.sh = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.sh, True)
+        (self.sh / "fresh-viewer.json").write_text(json.dumps({"C01": {"verdict": "fail"}}))
+        import finder
+        self.finder = finder
+
+    def test_counts_and_refuses_a_third(self):
+        count = self.finder.count_retests
+        self.assertEqual(count(self.sh, {"C02"}), {})  # never judged: a first test
+        self.assertEqual(count(self.sh, {"C01", "C02"}), {"C01": 1})
+        self.assertEqual(count(self.sh, {"C01"}), {"C01": 2})
+        with self.assertRaises(self.finder.Stop) as e:
+            count(self.sh, {"C01"})
+        self.assertIn("already re-tested 2 times", str(e.exception))
+        saved = json.loads((self.sh / "fresh-viewer" / "retests.json").read_text())
+        self.assertEqual(saved, {"C01": 2})

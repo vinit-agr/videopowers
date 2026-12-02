@@ -1,6 +1,6 @@
 /**
  * The run's own bookkeeping, kept in MK/state.json by the CLI: the user's OK on the stills, the rebuild series of
- * each short (a `plan --fresh` after drafts starts a new series with its own fix rounds), the background draft
+ * each short (the user's OK on new stills after drafts starts a new series with its own fix rounds), the background draft
  * log, and what a cut was made from. Pure or file-local helpers: tested.
  */
 import fs from "node:fs";
@@ -38,15 +38,35 @@ export function approveStills(dir: string, by: string, date: string, tag?: strin
 export function approvalProblem(dir: string, ok: StillsOk | null | undefined): string | null {
   const newest = newestSheetName(dir);
   if (!newest) return "no stills sheet yet: run stills and show the user the sheets before the drafts";
-  if (!ok) return `the stills (${newest}) were never approved: show the user the sheets, then record the OK with mk stills SH --approved`;
+  if (!ok) return `the stills (${newest}) were never approved: show the user the sheets, then record their OK with mk stills SH --approved --by "<the user's name>" --note "<their words>"`;
   if (!fs.existsSync(path.join(dir, ok.sheet))) return `the approved ${ok.sheet} is gone; the newest is ${newest}: show it to the user and approve it`;
-  if (ok.sheet !== newest) return `${newest} is newer than the approved ${ok.sheet}: show the user what changed and record a new OK (mk stills SH --ids <id> --approved), or tell the user why it needs none`;
+  if (ok.sheet !== newest) return `${newest} is newer than the approved ${ok.sheet}: show the user what changed and record their new OK (mk stills SH --ids <id> --approved --by "<the user's name>" --note "<their words>"), or tell the user why it needs none`;
   if (Math.abs(fs.statSync(path.join(dir, ok.sheet)).mtimeMs - ok.mtime) > 1) return `${ok.sheet} was written again after the OK (stills --tag over it): show it to the user and approve it again`;
   return null;
 }
 
 /**
- * The series after `plan --fresh`: a new one when the short has drafts made since the current series began (so
+ * The stills stop at draft time: the first draft of a series needs its newest stills sheet approved by the user;
+ * later drafts (fix rounds) only warn. Null when the draft may go ahead.
+ */
+export function stillsGateProblem(dir: string, ok: StillsOk | null | undefined, lastDraft: number, base: number): string | null {
+  if (lastDraft > base) return null;
+  return approvalProblem(dir, ok);
+}
+
+/** `stills --approved` records only the user's OK: who said it and their words, both given, never a default. */
+export function approvalBy(by: unknown, note: unknown): { by: string; note: string } {
+  const b = typeof by === "string" ? by.trim() : "";
+  const n = typeof note === "string" ? note.trim() : "";
+  if (!b || !n) {
+    throw new Error(`stills --approved records the user's own OK: pass --by "<the user's name>" and --note "<their words>". ` +
+      `Never approve stills yourself: show the user the sheets and wait for their answer.`);
+  }
+  return { by: b, note: n };
+}
+
+/**
+ * The series after a stills OK (`stills --approved`): a new one when the short has drafts made since the current series began (so
  * the rebuild gets its own fix rounds and its reviewer only the reviews since), else the current one unchanged.
  */
 export function nextSeries(cur: Series | null | undefined, lastDraft: number, date: string): Series | null {

@@ -408,6 +408,7 @@ def cmd_fresh(a) -> int:
     missing = sorted(want - {r["id"] for r in results})
     if missing:
         raise Stop(f"not candidates: {', '.join(missing)}")
+    retests = count_retests(sh, want)
     for r in results:
         if want and r["id"] not in want:
             continue
@@ -427,7 +428,31 @@ def cmd_fresh(a) -> int:
     (out / "payoffs.md").write_text("\n".join(pay_md))
     print(f"{n} clips for the fresh viewer: {out / 'clips.md'} (then {out / 'payoffs.md'}); "
           f"it writes {sh / 'fresh-viewer.json'}" + (" (a re-test: it keeps the other entries)" if want else ""))
+    if retests:
+        print("re-tests: " + ", ".join(f"{i} {k} of {MAX_RETESTS}" for i, k in sorted(retests.items())))
     return 0
+
+
+MAX_RETESTS = 2
+
+
+def count_retests(sh: Path, want: set) -> dict:
+    """Count a re-test for each wanted clip the fresh viewer has already judged (a first test is free), at most
+    MAX_RETESTS each, in SH/fresh-viewer/retests.json. Stops before counting when any clip is over the limit."""
+    judged = R.read_json(sh / "fresh-viewer.json", {}) or {}
+    f = sh / "fresh-viewer" / "retests.json"
+    done = R.read_json(f, {}) or {}
+    again = sorted(i for i in want if i in judged)
+    over = [i for i in again if done.get(i, 0) >= MAX_RETESTS]
+    if over:
+        raise Stop(f"{', '.join(over)}: already re-tested {MAX_RETESTS} times. Drop the clip, or show the user the "
+                   f"fresh viewer's concerns and ask; do not test it again.")
+    for i in again:
+        done[i] = done.get(i, 0) + 1
+    if again:
+        f.parent.mkdir(exist_ok=True)
+        f.write_text(json.dumps(done, indent=2) + "\n")
+    return {i: done[i] for i in again}
 
 
 # ---------------------------------------------------------------- pick

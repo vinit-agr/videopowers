@@ -16,10 +16,10 @@
  *             fitted fades, a dissolve at each join (maker.join), a clear frame over short black, loudness
  *   joins     a joins-only listening file per short (MK/<id>/joins.m4a)
  *   plan      write the proposal MK/<id>/plan.json (never over an existing one; --fresh to replace) and MK/<id>/words.md
- *             (--fresh after drafts starts a rebuild series: its own fix rounds, and its reviewer sees only its own reviews)
+ *             (--fresh after drafts is a rebuild: the user's OK on its stills starts a new series with its own fix rounds)
  *   apply     lint the plan and write the short into the studio (data.json, graphics stub, registry)   --accept captions,hook
  *   stills    the stills sheet per short at every key moment, plus the fill and panel checks   --tag NAME (default: the next vN)
- *             --approved [--by NAME] [--note "..."] records the user's OK on the newest sheet (or --tag's) instead of rendering
+ *             --approved --by NAME --note "<the user's words>" records the user's OK on the newest sheet (or --tag's)
  *   draft     render a 720x1280 draft, measure it, run every check              --background (log: MK/draft-run.log)
  *             --user-fix "<note>" (a fix the user asked for after the fix rounds: recorded, rendered, checked)  --force
  *   check     run the checks again on the newest draft or final                 --file F
@@ -56,7 +56,7 @@ import { buildPage, PageShort } from "./page";
 import { carrySheets, keyFrames, layoutReport, newestSheet, nextStillsTag } from "./sheet";
 import { checkPackage, installStyle, loadLook, remotionMismatch, StyleInfo } from "./style";
 import { graphicsKeys, graphicsMismatch, installStudio, renderStills, renderVideo, setupStudio, StillJob, typecheck, withRenderLock, writeShort } from "./studio";
-import { approvalProblem, approveStills, pickRun, runIsLive, mergeState, cutSourceChange, draftLimit, finalGate, nextSeries, reviewsSince, rotateLog, roundsUsed, Series, StillsOk, stripFilter, stripPlan } from "./runstate";
+import { approvalBy, approvalProblem, approveStills, stillsGateProblem, pickRun, runIsLive, mergeState, cutSourceChange, draftLimit, finalGate, nextSeries, reviewsSince, rotateLog, roundsUsed, Series, StillsOk, stripFilter, stripPlan } from "./runstate";
 import { findPython, readJson, relPosix, run, SKILL, slug, today, writeJson, writeText } from "./util";
 import { creditLineFor, endPreference, findWorkspace, jsonIndexEntry, Keys, LIBRARY_INDEX, libraryEntries, libraryFolders, loadSettings, Settings, tagsFor, thumbnailFile, workspaceKeys } from "./workspace";
 import { AUDIO, Cue, findLongAudio, hookClearFrame, sfxProblems, libraryCandidates, libraryTracks, LongAudio, longVideoCandidates, MusicCandidate, parseCueSheet, parseRoleMap, pickMusic, PlanMusic, PlanSfx, proposeSfx, resolveCueFile, ROLE_MAPS, ROLE_USE, roleFiles, SFX_ROLES, SfxFile, SfxRole, musicStemDb, speechMargin } from "./sound";
@@ -77,7 +77,7 @@ type State = {
   user_fixes?: Record<string, { note: string; date: string; version: number }[]>;
   /** The user's OK on each short's stills sheet (`stills --approved`). */
   stills_ok?: Record<string, StillsOk>;
-  /** Each short's rebuild series (`plan --fresh` after drafts): its fix rounds count from `base`. */
+  /** Each short's rebuild series (started by the user's OK on new stills after drafts): its fix rounds count from `base`. */
   series?: Record<string, Series>;
   /** The long video's thumbnail given to `start --thumbnail` (for a thumbnail ending), before the settings' end.thumbnail. */
   thumbnail?: string | null;
@@ -728,15 +728,9 @@ function cmdPlan(st: State, flags: Record<string, unknown>) {
       if (!kept.sfx.length && proposal.sfx.length) say(`  ${id}: the plan has no sound effects: mk sfx SH --ids ${id} --set writes the ${proposal.sfx.length} proposed`);
       continue;
     }
-    if (fs.existsSync(f)) {
-      // a rebuild after drafts: a new series with its own fix rounds, so its first draft is not read as a late round
-      const cur = st.series?.[id];
-      const ns = nextSeries(cur, versions(path.join(st.mk, id, "drafts"), id).pop() ?? 0, today());
-      if (ns && ns !== cur) {
-        (st.series = st.series || {})[id] = ns;
-        saveState(st);
-        say(`${id}: rebuild series r${ns.n}: its first draft is v${ns.base + 1}, with its own ${st.settings.maker.fix_rounds} fix round(s); its reviewer sees only the reviews from v${ns.base + 1} on`);
-      }
+    if (fs.existsSync(f) && nextSeries(st.series?.[id], versions(path.join(st.mk, id, "drafts"), id).pop() ?? 0, today()) !== (st.series?.[id] ?? null)) {
+      // a rebuild after drafts: the fix rounds go on counting until the user approves the rebuild's stills
+      say(`${id}: a rebuild after drafts: show the user its new stills; their OK (stills --approved --by --note) starts a new series with its own ${st.settings.maker.fix_rounds} fix round(s). Until then the rounds already used still count.`);
     }
     writeJson(f, proposal);
     say(`${id}: proposal -> ${f} (a copy stays in plan.proposal.json); words -> ${path.join(st.mk, id, "words.md")}`);
@@ -905,15 +899,14 @@ const graphicsSrc = (st: State, id: string) => {
 
 /** `stills --approved`: the user's OK on each short's newest sheet (or --tag's), in state.json and the shorts feedback log. */
 function approveCmd(st: State, ids: string[], flags: Record<string, unknown>) {
-  const by = typeof flags.by === "string" ? flags.by : "user";
-  const note = typeof flags.note === "string" ? flags.note : undefined;
+  const { by, note } = approvalBy(flags.by, flags.note);
   st.stills_ok = st.stills_ok || {};
   for (const id of ids) {
     const ok = approveStills(path.join(st.mk, id, "stills"), by, today(), typeof flags.tag === "string" ? flags.tag : undefined, note);
     st.stills_ok[id] = ok;
     say(`${id}: stills approved: ${ok.sheet} (${by}, ${ok.date})${note ? `: ${note}` : ""}`);
-    // new stills approved after drafts (a rebuild the user signed off on, with or without plan --fresh): a new
-    // series, so its first draft gets its own fix rounds instead of being refused as a late round
+    // new stills approved after drafts (a rebuild the user signed off on): a new series, so its first draft gets its
+    // own fix rounds instead of being refused as a late round. Only the user's OK starts one, never plan --fresh.
     const cur = st.series?.[id];
     const ns = nextSeries(cur, versions(path.join(st.mk, id, "drafts"), id).pop() ?? 0, today());
     if (ns && ns !== cur) {
@@ -961,7 +954,7 @@ function cmdStills(st: State, flags: Record<string, unknown>) {
     // the fill and panel checks, so builders and the stills stop see them before any draft
     for (const r of graphicChecks(st, id, readData(st, id), lookOf(st))) say(`${id} ${r.pass ? "ok" : r.level}: ${r.name}: ${r.detail}`);
   }
-  if (st.stills_stop) say(`show the user the sheets; when they say OK, record it: mk stills SH${ids.length < st.ids.length ? ` --ids ${ids.join(",")}` : ""} --approved`);
+  if (st.stills_stop) say(`show the user the sheets; when they say OK, record it in their words: mk stills SH${ids.length < st.ids.length ? ` --ids ${ids.join(",")}` : ""} --approved --by "<the user's name>" --note "<their words>"`);
 }
 
 // ---------------------------------------------------------------- draft, check, final
@@ -1178,12 +1171,20 @@ function userFixFor(st: State, id: string, version: number) {
 function cmdDraft(st: State, flags: Record<string, unknown>) {
   const userFix = typeof flags["user-fix"] === "string" ? String(flags["user-fix"]).trim() : "";
   if (flags["user-fix"] !== undefined && !userFix) throw new Error(`--user-fix takes the user's note: --user-fix "<what the user asked for>"`);
-  // the stills stop: the newest sheet should be the one the user approved (a warning, never a stop)
+  // the stills stop: a series' first draft needs the user's OK on its newest stills sheet; later drafts only warn
+  // (start --no-stills skips the stop on purpose)
   if (st.stills_stop && !process.env.MK_DRAFT_RUN) {
+    const refused: string[] = [];
     for (const id of idsOf(st, flags)) {
-      const pr = approvalProblem(path.join(st.mk, id, "stills"), st.stills_ok?.[id]);
-      if (pr) say(`${id} warn: stills: ${pr}`);
+      const dir = path.join(st.mk, id, "stills"), ok = st.stills_ok?.[id];
+      const gate = stillsGateProblem(dir, ok, versions(path.join(st.mk, id, "drafts"), id).pop() ?? 0, st.series?.[id]?.base ?? 0);
+      if (gate) refused.push(`${id}: ${gate}`);
+      else {
+        const pr = approvalProblem(dir, ok);
+        if (pr) say(`${id} warn: stills: ${pr}`);
+      }
     }
+    if (refused.length) throw new Error(`stills stop: the first draft waits for the user's OK on the stills\n  ${refused.join("\n  ")}`);
   }
   if (flags.background) return draftInBackground(st, idsOf(st, flags), flags);
   const tc = typecheck(studioOf(st), idsOf(st, flags));

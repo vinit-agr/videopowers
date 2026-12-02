@@ -290,7 +290,7 @@ atomize-extract-short-video finds the clips in a finished video and atomize-crea
 - shorts notes: shorts-notes.md          # who the shorts are for, what never to show, rules learned in review
 - shorts ledger: shorts-ledger.csv       # the used-clips list, written only by the kits
 - shorts feedback log: shorts-feedback.md
-- libraries: media/libraries.md          # b-roll, music (`music`), sound effects (`sfx`) and logos
+- libraries: editing/libraries.md        # b-roll, music (`music`), sound effects (`sfx`) and logos
 - video service: <name>                  # may generate b-roll, only with the user's OK on the cost
 - music service: <name>                  # may generate a track, only with the user's OK on the price
 ```
