@@ -1,18 +1,29 @@
 /**
  * End-to-end smoke test on a synthetic fixture: start, cut, joins, plan, apply (with one small graphic),
- * music and sound effects, stills sheet, one small draft and its checks. Run: pnpm smoke [--keep]. Output in $TMPDIR/shorts-maker-smoke.
+ * music and sound effects, stills sheet, one small draft and its checks. The draft runs in the background, started
+ * twice at the same moment: exactly one may start, and edits stay refused until it finishes.
+ * Run: pnpm smoke [--keep]. Output in $TMPDIR/shorts-maker-smoke.
  */
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { must } from "../util";
+import { spawn } from "node:child_process";
+import { must, run } from "../util";
 import { writeFixture } from "./fixture";
 
 const root = path.join(os.tmpdir(), "shorts-maker-smoke");
 const t0 = Date.now();
 const { sh, workspace } = writeFixture(root, true);
 const kit = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const TSX = path.join(kit, "..", "node_modules", ".bin", "tsx");
+const mkAsync = (...args: string[]) => new Promise<{ code: number; out: string }>((resolve) => {
+  const p = spawn(TSX, [path.join(kit, "cli.ts"), ...args], { stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  p.stdout.on("data", (d) => { out += d; });
+  p.stderr.on("data", (d) => { out += d; });
+  p.on("exit", (code) => resolve({ code: code ?? 1, out }));
+});
 const mk = (...args: string[]) => {
   const t = Date.now();
   const r = must(path.join(kit, "..", "node_modules", ".bin", "tsx"), [path.join(kit, "cli.ts"), ...args], { stdio: ["ignore", "pipe", "pipe"] });
@@ -61,8 +72,36 @@ mk("apply", sh, "--ids", "C01");
 mk("stills", sh, "--tag", "smoke");
 // the first draft waits for the user's OK on the stills: record a stand-in OK, as the user would give it
 mk("stills", sh, "--approved", "--by", "smoke test", "--note", "stills ok");
-mk("draft", sh);
-const draft = path.join(sh, "maker", "C01", "drafts", "C01-v1.mp4");
+// two background drafts started at the same moment: exactly one starts, the other is refused; edits wait for it
+const runLog = path.join(sh, "maker", "draft-run.log");
+const draftTwiceAtOnce = async (label: string) => {
+  const both = await Promise.all([mkAsync("draft", sh, "--background"), mkAsync("draft", sh, "--background")]);
+  const started = both.filter((r) => r.code === 0);
+  const refused = both.filter((r) => r.code !== 0);
+  process.stdout.write(`$ mk draft --background (twice at once, ${label})\n${both.map((r) => r.out).join("")}`);
+  if (started.length !== 1 || !/drafts rendering in the background/.test(refused[0]?.out ?? "")) {
+    throw new Error(`${label}: expected exactly one background draft to start: ${started.length} started`);
+  }
+  const blocked = run(TSX, [path.join(kit, "cli.ts"), "apply", sh, "--ids", "C01"]);
+  if (blocked.code === 0 || !/waits until it ends/.test(blocked.stderr)) throw new Error(`apply ran during a background draft:\n${blocked.stdout}${blocked.stderr}`);
+  process.stdout.write("$ mk apply (during the draft): refused, as it should be\n");
+  for (const until = Date.now() + 15 * 60_000; ;) {
+    const log = fs.existsSync(runLog) ? fs.readFileSync(runLog, "utf8") : "";
+    if (/draft run finished/.test(log)) {
+      process.stdout.write(log);
+      if (/finished with an error/.test(log)) throw new Error("the background draft failed");
+      break;
+    }
+    if (Date.now() > until) throw new Error("the background draft did not finish in 15 min");
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  if (fs.existsSync(path.join(sh, "maker", "draft-run.pid"))) throw new Error("the finished draft left its lock behind");
+};
+await draftTwiceAtOnce("first draft");
+// again right after a finished run: the old log ends "draft run finished", which must not free the new run's lock
+await draftTwiceAtOnce("after a finished run");
+mk("apply", sh, "--ids", "C01"); // free again
+const draft = path.join(sh, "maker", "C01", "drafts", "C01-v2.mp4");
 const sheet = path.join(sh, "maker", "C01", "stills", "sheet-smoke.jpg");
 for (const f of [draft, sheet]) if (!fs.existsSync(f)) throw new Error(`missing ${f}`);
 const checks = JSON.parse(fs.readFileSync(draft.replace(/\.mp4$/, "-checks.json"), "utf8"));

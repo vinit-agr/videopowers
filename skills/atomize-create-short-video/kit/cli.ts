@@ -56,7 +56,8 @@ import { buildPage, PageShort } from "./page";
 import { carrySheets, keyFrames, layoutReport, newestSheet, nextStillsTag } from "./sheet";
 import { checkPackage, installStyle, loadLook, remotionMismatch, StyleInfo } from "./style";
 import { graphicsKeys, graphicsMismatch, installStudio, renderStills, renderVideo, setupStudio, StillJob, typecheck, withRenderLock, writeShort } from "./studio";
-import { approvalBy, approvalProblem, approveStills, stillsGateProblem, pickRun, runIsLive, mergeState, cutSourceChange, draftLimit, finalGate, nextSeries, reviewsSince, rotateLog, roundsUsed, Series, StillsOk, stripFilter, stripPlan } from "./runstate";
+import { claimDraftRun, handDraftRun, liveDraftOwner, releaseDraftRun } from "./draftlock";
+import { approvalBy, approvalProblem, approveStills, stillsGateProblem, pickRun, mergeState, cutSourceChange, draftLimit, finalGate, nextSeries, reviewsSince, rotateLog, roundsUsed, Series, StillsOk, stripFilter, stripPlan } from "./runstate";
 import { findPython, readJson, relPosix, run, SKILL, slug, today, writeJson, writeText } from "./util";
 import { creditLineFor, endPreference, findWorkspace, jsonIndexEntry, Keys, LIBRARY_INDEX, libraryEntries, libraryFolders, loadSettings, Settings, tagsFor, thumbnailFile, workspaceKeys } from "./workspace";
 import { AUDIO, Cue, findLongAudio, hookClearFrame, sfxProblems, libraryCandidates, libraryTracks, LongAudio, longVideoCandidates, MusicCandidate, parseCueSheet, parseRoleMap, pickMusic, PlanMusic, PlanSfx, proposeSfx, resolveCueFile, ROLE_MAPS, ROLE_USE, roleFiles, SFX_ROLES, SfxFile, SfxRole, musicStemDb, speechMargin } from "./sound";
@@ -1127,22 +1128,32 @@ const runLog = (st: State) => path.join(st.mk, "draft-run.log");
  * draft takes minutes per short). Its output goes to MK/draft-run.log, which ends with "draft run finished".
  */
 function draftInBackground(st: State, ids: string[], flags: Record<string, unknown>) {
-  // one background run at a time: a second would race the first for version numbers and rename its live log
-  const bg = draftRunning(st);
-  if (bg) throw new Error(`${bg}: wait for "draft run finished" in its log, then run this again`);
+  // one background run at a time: a second would race the first for version numbers and rename its live log.
+  // The lock is claimed in one step before the log is touched or a child starts (draftlock.ts).
   const log = runLog(st);
-  const kept = rotateLog(log);
-  if (kept) say(`the earlier run's log -> ${kept}`);
-  fs.writeFileSync(log, `draft run started ${new Date().toISOString()} for ${ids.join(", ")}\n`);
-  const tsx = path.join(SKILL, "node_modules", ".bin", "tsx");
-  const args = [path.join(SKILL, "kit", "cli.ts"), "draft", st.sh, "--ids", ids.join(","), ...(st.test ? ["--test"] : []), ...(flags.force ? ["--force"] : []),
-    ...(typeof flags["user-fix"] === "string" ? ["--user-fix", flags["user-fix"]] : [])];
-  const fd = fs.openSync(log, "a");
-  const child = spawn(fs.existsSync(tsx) ? tsx : "npx", fs.existsSync(tsx) ? args : ["tsx", ...args], {
-    detached: true, stdio: ["ignore", fd, fd], env: { ...process.env, MK_DRAFT_RUN: "1" },
-  });
-  child.unref();
-  fs.writeFileSync(path.join(st.mk, "draft-run.pid"), String(child.pid ?? ""));
+  const claim = claimDraftRun(st.mk, fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "");
+  if (claim.held) throw new Error(`drafts rendering in the background (pid ${claim.owner.pid}, log ${log}): wait for "draft run finished" in its log, then run this again`);
+  const token = claim.owner.token;
+  let child: ReturnType<typeof spawn>;
+  try {
+    const kept = rotateLog(log);
+    if (kept) say(`the earlier run's log -> ${kept}`);
+    fs.writeFileSync(log, `draft run started ${new Date().toISOString()} for ${ids.join(", ")}\n`);
+    const tsx = path.join(SKILL, "node_modules", ".bin", "tsx");
+    const args = [path.join(SKILL, "kit", "cli.ts"), "draft", st.sh, "--ids", ids.join(","), ...(st.test ? ["--test"] : []), ...(flags.force ? ["--force"] : []),
+      ...(typeof flags["user-fix"] === "string" ? ["--user-fix", flags["user-fix"]] : [])];
+    const fd = fs.openSync(log, "a");
+    child = spawn(fs.existsSync(tsx) ? tsx : "npx", fs.existsSync(tsx) ? args : ["tsx", ...args], {
+      detached: true, stdio: ["ignore", fd, fd], env: { ...process.env, MK_DRAFT_RUN: "1", MK_DRAFT_TOKEN: token },
+    });
+    if (!child.pid) throw new Error("the background draft did not start");
+    child.unref();
+    // the child holds the lock from here (it may already have finished and released it: then nothing changes)
+    handDraftRun(st.mk, token, child.pid);
+  } catch (e) {
+    releaseDraftRun(st.mk, token);
+    throw e;
+  }
   say(`drafts rendering in the background for ${ids.join(", ")} (pid ${child.pid}); log -> ${log}`);
   if (typeof flags["user-fix"] === "string") say(`each new draft is recorded as a user-approved fix ("${flags["user-fix"]}"): final accepts it once its checks pass`);
   say(`wait: check the log every minute or two with short calls (it ends with "draft run finished"), or \`mk status SH\`; never one call longer than 10 min`);
@@ -1245,7 +1256,7 @@ function cmdDraft(st: State, flags: Record<string, unknown>) {
   sayRunNotes();
   if (process.env.MK_DRAFT_RUN) {
     say(`draft run finished ${new Date().toISOString()}`);
-    fs.rmSync(path.join(st.mk, "draft-run.pid"), { force: true });
+    releaseDraftRun(st.mk, process.env.MK_DRAFT_TOKEN); // only this run's own lock
   }
 }
 
@@ -1448,11 +1459,9 @@ function refuseWhileDrafting(st: State, cmd: string, flags: Record<string, unkno
 }
 
 function draftRunning(st: State): string | null {
-  const f = path.join(st.mk, "draft-run.pid");
-  if (!fs.existsSync(f)) return null;
   const log = runLog(st);
-  return runIsLive(Number(fs.readFileSync(f, "utf8")), fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "")
-    ? `drafts rendering in the background (pid ${fs.readFileSync(f, "utf8").trim()}, log ${log})` : null;
+  const o = liveDraftOwner(st.mk, fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "");
+  return o ? `drafts rendering in the background (pid ${o.pid}, log ${log})` : null;
 }
 
 function cmdStatus(st: State) {
@@ -1594,6 +1603,9 @@ function cmdLook(pkg: string, flags: Record<string, unknown>) {
   say(`look sheet: ${sheet} (the hook frame, a stack frame, the swatches): show it to the user before the clips are made`);
 }
 
+/** The maker folder of a background draft child, so an error still releases its lock. */
+let DRAFT_RUN_MK = "";
+
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const { pos, flags } = parseArgs(rest);
@@ -1606,6 +1618,7 @@ async function main() {
   if (cmd === "start") return cmdStart(sh, flags);
   if (cmd === "look") return cmdLook(sh, flags);
   const st = loadState(sh, flags.test === undefined ? undefined : Boolean(flags.test));
+  if (process.env.MK_DRAFT_RUN) DRAFT_RUN_MK = st.mk;
   refuseWhileDrafting(st, cmd, flags);
   switch (cmd) {
     case "cut": return cmdCut(st, flags);
@@ -1630,6 +1643,9 @@ async function main() {
 
 main().catch((e) => {
   process.stderr.write(`error: ${e instanceof Error ? e.message : String(e)}\n`);
-  if (process.env.MK_DRAFT_RUN) process.stdout.write(`draft run finished with an error ${new Date().toISOString()}\n`);
+  if (process.env.MK_DRAFT_RUN) {
+    process.stdout.write(`draft run finished with an error ${new Date().toISOString()}\n`);
+    if (DRAFT_RUN_MK) releaseDraftRun(DRAFT_RUN_MK, process.env.MK_DRAFT_TOKEN);
+  }
   process.exit(1);
 });
