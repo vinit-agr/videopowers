@@ -180,10 +180,18 @@ FFMPEG, FFPROBE, SH = shutil.which("ffmpeg"), shutil.which("ffprobe"), shutil.wh
 # logs each call. Called as: render BUNDLE COMP OUT --frames=A-B ...
 FAKE_REMOTION = """#!/bin/sh
 shift; B=$1; OUT=$3; shift 3
-for x in "$@"; do case "$x" in --frames=*) R=${x#--frames=};; esac; done
+SOUND=0
+for x in "$@"; do case "$x" in --frames=*) R=${x#--frames=};; --codec=h264-mkv) SOUND=1;; esac; done
 A=${R%-*}; Z=${R#*-}; N=$((Z - A + 1))
 echo "$R" >> "$B/../calls.txt"
-ffmpeg -v error -y -f lavfi -i "color=c=$(cat "$B/color.txt"):s=32x18:r=30" -frames:v "$N" -c:v mpeg4 -q:v 2 "$OUT"
+# a shell time limit cutting the run off in this chunk
+[ "$R" = "$KILL_AT" ] && kill -9 $PPID && exit 9
+if [ "$SOUND" = 1 ]; then
+  ffmpeg -v error -y -f lavfi -i "color=c=$(cat "$B/color.txt"):s=32x18:r=30" -f lavfi -i "sine=f=440:r=48000" \
+    -frames:v "$N" -t "$(awk "BEGIN{print $N/30}")" -c:v mpeg4 -q:v 2 -c:a pcm_s16le "$OUT"
+else
+  ffmpeg -v error -y -f lavfi -i "color=c=$(cat "$B/color.txt"):s=32x18:r=30" -frames:v "$N" -c:v mpeg4 -q:v 2 "$OUT"
+fi
 """
 
 
@@ -207,16 +215,23 @@ class ChunkRenderTest(unittest.TestCase):
         self.out = self.tmp / "renders" / "master-4k.mp4"
         self.out.parent.mkdir()
 
-    def render(self, colour, **env):
+    def render(self, colour, code=0, preview=None, **env):
         (self.bundle / "color.txt").write_text(colour)
         calls = self.tmp / "calls.txt"
         calls.write_text("")
         r = subprocess.run([SH, str(SCRIPTS / "render_4k_chunks.sh"), str(self.bundle), "Edit", str(self.TOTAL),
-                            str(self.preview), str(self.out), str(self.STEP)], capture_output=True, text=True,
-                           timeout=120, env={**os.environ, "REMOTION": self.remotion, "GL": "swangle", **env})
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("DONE", r.stdout)
+                            str(preview or self.preview), str(self.out), str(self.STEP)], capture_output=True,
+                           text=True, timeout=120, cwd=self.tmp,
+                           env={**os.environ, "REMOTION": self.remotion, "GL": "swangle", **env})
+        self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+        if code == 0:
+            self.assertIn("DONE", r.stdout)
         return calls.read_text().split(), r.stdout
+
+    def seconds(self, stream):
+        return float(subprocess.run([FFPROBE, "-v", "error", "-select_streams", stream, "-show_entries",
+                                     "stream=duration", "-of", "csv=p=0", str(self.out)],
+                                    capture_output=True, text=True, check=True).stdout.split()[0])
 
     def colour_at(self, frame):
         px = subprocess.run([FFMPEG, "-v", "error", "-i", str(self.out), "-vf", f"select=eq(n\\,{frame}),scale=1:1",
@@ -250,7 +265,7 @@ class ChunkRenderTest(unittest.TestCase):
     def test_large_media_is_compared_by_content_not_date(self):
         big = self.bundle / "public" / "footage.mp4"
         big.parent.mkdir()
-        with open(big, "wb") as f:  # 60 MB, sparse: only its first and last MB are read
+        with open(big, "wb") as f:  # 60 MB, sparse
             f.truncate(60 * 1024 * 1024)
         self.render("red")
         # a re-bundle copies the media again: new date, same content, so every chunk is reused
@@ -273,6 +288,71 @@ class ChunkRenderTest(unittest.TestCase):
         self.assertEqual(calls, ["0-19", "20-39"])
         listed = (self.out.parent / "chunks-4k-master-4k" / "list.txt").read_text().split("\n")
         self.assertEqual([l for l in listed if l], ["file 'chunk0.mp4'", "file 'chunk1.mp4'"])
+
+    def test_the_soundtrack_must_be_a_render_of_the_same_composition(self):
+        short = self.tmp / "short.mp4"
+        subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=32x18:r=30", "-f", "lavfi",
+                        "-i", "sine=f=440:r=48000", "-frames:v", "39", "-t", "1.3", "-c:v", "mpeg4", "-c:a", "aac",
+                        str(short)], check=True)
+        calls, out = self.render("red", code=2, preview=short)
+        self.assertIn("39 frames, not 40", out)
+        self.assertEqual(calls, [])
+        silent = self.tmp / "silent.mp4"
+        subprocess.run([FFMPEG, "-v", "error", "-y", "-i", str(self.preview), "-an", "-c", "copy", str(silent)], check=True)
+        _, out = self.render("red", code=2, preview=silent)
+        self.assertIn("no sound", out)
+        self.render("red")
+        self.assertAlmostEqual(self.seconds("a:0"), self.seconds("v:0"), delta=0.1)
+
+    def test_without_a_preview_each_chunk_renders_its_own_sound(self):
+        calls, _ = self.render("red", preview="-")
+        self.assertEqual(calls, ["0-14", "15-29", "30-39"])
+        self.assertTrue((self.out.parent / "chunks-4k-master-4k" / "chunk2.mkv").exists())
+        self.assertAlmostEqual(self.seconds("a:0"), self.TOTAL / 30, delta=0.05)
+        self.assertAlmostEqual(self.seconds("v:0"), self.TOTAL / 30, delta=0.05)
+        # muted chunks with a soundtrack are a different input: rendered again
+        calls, _ = self.render("red")
+        self.assertEqual(calls, ["0-14", "15-29", "30-39"])
+
+    def test_max_chunks_renders_in_short_steps(self):
+        calls, out = self.render("red", code=3, MAX_CHUNKS="1")
+        self.assertEqual(calls, ["0-14"])
+        self.assertIn("MORE", out)
+        calls, _ = self.render("red", code=3, MAX_CHUNKS="1")
+        self.assertEqual(calls, ["15-29"])
+        calls, _ = self.render("red", MAX_CHUNKS="1")
+        self.assertEqual(calls, ["30-39"])
+        self.assertEqual([self.colour_at(f) for f in (0, 20, 39)], ["red"] * 3)
+
+    def test_a_chunk_cut_off_twice_stops_instead_of_looping(self):
+        for _ in range(2):  # the shell is killed in chunk1 each time, as a time limit would
+            calls, _ = self.render("red", code=-9, KILL_AT="15-29")
+            self.assertEqual(calls[-1], "15-29")
+        calls, out = self.render("red", code=5, KILL_AT="15-29")
+        self.assertEqual(calls, [])
+        self.assertIn("smaller STEP", out)
+        # a smaller STEP is a new input: starts clean and finishes
+        self.STEP = 10
+        calls, _ = self.render("red")
+        self.assertEqual(calls, ["0-9", "10-19", "20-29", "30-39"])
+
+    def test_symlinked_media_config_and_any_part_of_big_files_count(self):
+        outside = self.tmp / "footage.mp4"
+        with open(outside, "wb") as f:
+            f.truncate(60 * 1024 * 1024)
+        (self.bundle / "public").mkdir()
+        (self.bundle / "public" / "footage.mp4").symlink_to(outside)
+        self.render("red")
+        with open(outside, "r+b") as f:  # same size, changed in the middle, behind a symlink
+            f.seek(30 * 1024 * 1024)
+            f.write(b"a revised middle")
+        calls, _ = self.render("red")
+        self.assertEqual(calls, ["0-14", "15-29", "30-39"])
+        (self.tmp / "remotion.config.ts").write_text("Config.setCrf(16);\n")
+        calls, _ = self.render("red")
+        self.assertEqual(calls, ["0-14", "15-29", "30-39"])
+        calls, _ = self.render("red")
+        self.assertEqual(calls, [])
 
 
 if __name__ == "__main__":

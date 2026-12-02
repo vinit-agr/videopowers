@@ -20,7 +20,9 @@ Renders, cutouts and model downloads run as background commands with a log, neve
 - In Claude Code, start the command in the background (the Bash tool's background option); Claude Code reports when it exits.
 - Or from any shell: `nohup sh scripts/render_4k_chunks.sh ... > renders/render-4k.log 2>&1 &`.
 - Check on it by reading the log (`tail -n 20 renders/render-4k.log`) and the files on disk, never by trusting the exit code alone.
-- **Unattended runs:** nothing reports a background exit and a background job dies when the run ends, and a foreground command is cut off after a few minutes (10 in Claude Code). So split the job into resumable steps that each finish well inside that limit (the 4K render by frame range with `scripts/render_4k_chunks.sh`, the cutout by window with `matte_onnx.py --start --dur`), or let the runner track it; list it in `pipeline-progress.md` (`references/questions.md`).
+- **Unattended runs:** nothing reports a background exit and a background job dies when the run ends, and a foreground command is cut off after a few minutes (10 in Claude Code). So split the job into resumable steps that each finish well inside that limit, or let the runner track it; list it in `pipeline-progress.md` (`references/questions.md`).
+  - **Renders (360p and 4K):** `scripts/render_4k_chunks.sh` with `MAX_CHUNKS=1` and a STEP small enough that one chunk takes about 5 minutes (from the estimate's short range). Each step renders one chunk and ends with `MORE` (exit 3); run the same command again until `DONE`. A chunk cut off twice stops with exit 5 instead of looping: lower STEP.
+  - **Cutouts:** one window per step with `matte_onnx.py --start --dur`.
 
 ## Remotion version
 One version per project: `remotion` and every `@remotion/*` package pinned to exactly the same version in `motion/package.json` (check with `npx remotion versions`). A cloud renderer file that names a version wins. Changing the pin of an existing project needs the user's okay.
@@ -44,6 +46,8 @@ Local, from `motion/`, with the preview footage set in `public/`:
 npx remotion bundle src/index.ts --out-dir build-vN
 npx remotion render build-vN <Video>-vN-Preview renders/<video>_vN_preview_360p_<change>.mp4 --scale=0.25 --concurrency=8 --gl=<per OS>
 ```
+Unattended, render it in steps instead: `SCALE=0.25 MAX_CHUNKS=1 sh scripts/render_4k_chunks.sh build-vN <Video>-vN-Preview <frames> - renders/<video>_vN_preview_360p_<change>.mp4 <STEP>`. The `-` makes each chunk render its own sound.
+
 `--gl` per OS (`references/platforms.md`): `angle` on Mac, `angle-egl` on Linux with a GPU, `swangle` with no GPU; `scripts/render_4k_chunks.sh` picks it the same way, and a `GL` environment variable overrides it. On a cloud renderer: bundle the same way, then the upload, estimate, render and download commands from the renderer file.
 
 ## The 4K master (Gate G3a, then render)
@@ -52,8 +56,8 @@ npx remotion render build-vN <Video>-vN-Preview renders/<video>_vN_preview_360p_
 3. **Ask:** "Approve the 4K render of vN at high quality: est. <time, or cost, size and frames>?" Show any renderer block.
 4. On a yes, render:
    - **Local: always resumable chunks.** `sh scripts/render_4k_chunks.sh BUNDLE COMP TOTAL_FRAMES PREVIEW.mp4 OUT.mp4` from `motion/`, as a background command.
-     - Chunks render muted, finished chunks are kept, and the soundtrack comes from the approved 360p of the same composition. The join doesn't re-encode.
-     - BUNDLE is the bundle folder (`build-vN`). Finished chunks are reused only for the same inputs: the chunk folder (`chunks-4k-<OUT's name>` next to OUT) keeps a fingerprint of the bundle's files and the render settings, and any change, even a revised cut of the same length, clears it and renders everything again. `FRESH=1` always starts clean.
+     - Chunks render muted, finished chunks are kept, and the soundtrack comes from the approved 360p of the same composition. The script stops before rendering if that 360p has no sound or a different frame count, and after the join it checks that sound and picture are the same length. The join doesn't re-encode the picture.
+     - BUNDLE is the bundle folder (`build-vN`). Finished chunks are reused only for the same inputs: the chunk folder (`chunks-4k-<OUT's name>` next to OUT) keeps a fingerprint of the bundle's files (full content, symlinks followed), `remotion.config`, the Remotion and browser versions and the render settings, and any change, even a revised cut of the same length, clears it and renders everything again. `FRESH=1` always starts clean.
      - A single multi-hour render can die near the end and save nothing.
      - At most 2 lanes × 5 browsers on 24 GB (for example 55 min for 12 min of 4K, against ~3.25 h for a single lane).
    - **Cloud:** its render command at the highest quality, then download only the master (parallel downloads on a slow link crawl).
