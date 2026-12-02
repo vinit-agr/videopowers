@@ -4,7 +4,7 @@ The plugin holds the method. Everything about one company (its products,
 niche, buyers, words, speakers and videos) lives in that company's own
 repo, in a folder called the **content workspace**. This file defines how
 skills find it, the format of every file in it, and the first-run setup.
-content-ideation, research-and-outline, script-writing, atomize-extract and atomize-create all follow it.
+content-ideation, research-and-outline, script-writing, atomize-extract, atomize-create and talking-head-explainer-pipeline all follow it.
 
 ## Finding the workspace
 
@@ -245,6 +245,7 @@ and the late packaging step finishes it. Template: `templates/packaging.md`.
 | `script-rounds/NN-speaker.md`, `script-rounds/NN-claude.md` | script-writing (NN = round, from `01`) |
 | `said.md` (optional) | the human: the words of the final cut, when the video wasn't read word for word from `script.md` |
 | `microcontent/` | atomize-extract, atomize-create |
+| `source/`, `analysis/`, `transcript/`, `plan/`, `motion/`, `renders/`, `feedback.md`, `pipeline-progress.md` (the edit project) | talking-head-explainer-pipeline |
 
 ## Micro content files (atomize)
 
@@ -276,6 +277,22 @@ atomize-extract and atomize-create turn a finished video into LinkedIn posts and
 The visuals use only the brand folder: with nothing in it they render in a neutral style. A font named in `brand.json` must be loadable (an `@font-face` in `brand.css`, or installed), or rendering stops with an error.
 
 **Micro content setup.** On its first run atomize-extract checks these files. When `accounts.md` or the company voice is missing, it offers to write them from the templates. It asks who posts (name, one-line role, own voice or the company's), how many posts each account takes per video, who publishes the article, the words and characters never to use, and two or three past posts the team liked. Facts are never guessed; an open question gets `waiting: <the question>`.
+
+## Editing files (talking-head-explainer-pipeline)
+
+The editing pipeline reads an optional `## Editing` section of `videopowers.md`. A key with no line falls back to the file of that name at the top of the workspace; a file that doesn't exist means that part isn't set (the pipeline asks, or uses its neutral default).
+
+```markdown
+## Editing
+- style: editing/style.md            # colours with meanings, fonts, icons, people figures, thumbnail look, logo rules
+- editing notes: editing/notes.md    # reviewer rules, appended only through the pipeline's teach step
+- renderer: editing/renderer.md      # optional cloud renderer; without it everything renders locally
+- services: editing/services.md      # generation and transcription services, budget, pre-approved batches
+- libraries: editing/libraries.md    # where music, SFX, b-roll, logos and earlier projects live
+- components: editing/components/    # optional component library; no fallback
+```
+
+It works in the video's folder, reads `script.md`, `said.md`, `research.md` and `packaging.md` there, and at the end appends the delivered master to the registry row's note (it never changes the status). Formats: `talking-head-explainer-pipeline/references/workspace.md`.
 
 ## Setup
 
