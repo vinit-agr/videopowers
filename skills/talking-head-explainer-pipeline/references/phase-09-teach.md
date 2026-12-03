@@ -8,9 +8,9 @@ Every note the user or a stakeholder gives, from the edit plan to the 4K, is one
 ```
 ## Round 1 (360p v1, <YYYY-MM-DD>)
 - [rule] 1:23 echo words read small at 360p; make them span most of the frame -> taste: text
-- [component] 2:40 the form's send button sits behind the head when he leans in -> FormCard
+- [component] 2:40 the card's main button sits behind the head when the speaker leans in -> PriceCard
 - [one-off] 5:12 use the clip of the empty desk here
-- [rule] 6:10-6:30 too many words while he lists the three questions
+- [rule] 6:10-6:30 too many words while they list the three steps
   (keep one idea per beat)
 ```
 

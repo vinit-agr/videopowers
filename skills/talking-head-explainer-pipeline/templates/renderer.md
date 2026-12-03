@@ -2,7 +2,7 @@ Built from: <sources>, <YYYY-MM-DD>
 
 # Cloud renderer (optional)
 
-Without this file every render runs locally (`scripts/render_4k_chunks.sh` for 4K). With it, the talking-head pipeline renders previews and masters on the renderer below. Never put a key or a token here; say where it lives.
+Without this file every render runs locally (the skill's `scripts/render_4k_chunks.sh` for 4K). With it, the talking-head pipeline renders previews and masters on the renderer below. Never put a key or a token here; say where it lives.
 
 ## The renderer
 - **Name and CLI:** <e.g. a Remotion Lambda setup, or your own render service>
@@ -13,12 +13,23 @@ Without this file every render runs locally (`scripts/render_4k_chunks.sh` for 4
 
 ## Commands
 Each with `<placeholders>`; results read as JSON where the CLI offers it.
-- **Bundle:** `npx remotion bundle src/index.ts --out-dir build-vN`
+- **Bundle (previews):** `npx remotion bundle src/index.ts --out-dir build-vN` (from `motion/`, default public dir)
 - **Upload:** <command>
 - **Estimate (cost, size, frames):** <command>
 - **Render:** <command>
 - **Status:** <command>
 - **Download:** <command>
+
+## The 4K master
+The steps for a master on this renderer, each with its command and `<placeholders>`; the agent follows them after the
+local 4K samples and stops at the approval.
+1. **Bundle** with the final footage set: `npx remotion bundle src/index.ts --public-dir public-master --out-dir build-vN-master` (from `motion/`).
+2. **Upload** that bundle to this version's project (never another version's): <command>
+3. **Check** the renderer lists `<Video>-vN-Master` with the composition's frame count: <command>
+4. **Estimate** at the highest quality (cost, size, frames, time): <command and the quality flag>. Ask for the go with that estimate (always, even with intake approval).
+5. **Render** at the same quality after a yes: <command>; log the render id. **Status:** <command>
+6. **Download only the master**, one file, to `renders/<video>_vN_master_4k_raw.mp4` (the loudness step writes the final `_master_4k.mp4`): <command>
+7. **Bill:** <where the actual cost shows>; log it next to the estimate.
 
 ## Projects and versions
 - **One project per version:** <naming, e.g. "[<user>] <video> vN"> so earlier versions stay renderable.

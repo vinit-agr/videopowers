@@ -25,8 +25,8 @@ When the reviewer points at earlier videos as the bar, study them on frames, not
   `plan/decisions.md` (about 55-62 % worked well).
 - A full-screen run longer than about 8 s hides the speaker: split it into shorter boards with side beats between.
 - Invent the graphic from the words: an object that does what the sentence says (an hourglass for "who has the
-  patience", an envelope flying off for "no idea when she'll hear back", signposts for "only two choices", a spotlight on
-  the one message for "that's all she gets"). Generic tiles and text cards are the fallback, not the default.
+  patience", an envelope flying off for "no idea when you'll hear back", signposts for "only two choices", a spotlight on
+  the one reply for "that's all you get"). Generic tiles and text cards are the fallback, not the default.
 - **Phones only where the phone is the point** (someone's own phone at night, a real product chat on a phone, "open it
   on your phone"). Everywhere else a purpose-built object reads better; a video full of phone screens looks repetitive.
 - Group a run of related sentences into **one living scene** that keeps changing (a checklist that builds row by row, a
@@ -35,14 +35,19 @@ When the reviewer points at earlier videos as the bar, study them on frames, not
 
 ## 3. Every element lands on its word
 - Cue every element of a graphic to the word that names it, from the word-level transcript, never to typed seconds and
-  never "all at once at the beat start". A cue is a phrase found after the beat's start; a missing phrase throws, naming the phrase and the beat.
+  never "all at once at the beat start". A cue is a phrase found by one rule, shared by the kit and `scripts/word_times.py`:
+  exact match of normalised words (lowercase, apostrophes dropped, punctuation stripped, digits and words as written), searched at or after the given time with a fixed 0.3 s look-back; no fuzzy match. An unmatched phrase throws `CUE MISSING` (naming the phrase, the beat and the nearest candidate), a
+  punctuation-only phrase throws `CUE EMPTY`, and a word index `k` outside the phrase throws `CUE WORD` (a negative `k`
+  counts from the end). The render fails until the phrase is fixed: copy the words as transcribed, never guess.
 - **Kinetic side text** appears word by word as the speaker says it (each word rises a little with a soft blur that
   clears). An earlier line shrinks up into a small kicker when the next line arrives.
 - **Numbers count up** on the spoken number (with a tick sound); years and IDs count without thousands separators.
 - **Bubbles type** as the speaker says the line; typed sample text is one short line a real person would write.
 - Strikes draw across on the word ("not", "no"), stamps slam in on the verdict, ticks pop on "yes".
 - `templates/motion/cue.tsx` is a working kit: `Cue` (an element that lands on a phrase), `Say` (kinetic text),
-  `Count`, `useTyped`, `Pulse`, plus the beat context it reads (`templates/motion/ctx.ts`).
+  `Count`, `useTyped`, `Pulse`, `findPhrase(phrase, from, beat)`, plus the beat context it reads (`templates/motion/ctx.ts`).
+  `templates/motion/anim.ts` gives `fades(b, fps)` and the `useFades()` hook; a zero-length entrance, exit or count is
+  instant, never an error.
 
 ## 4. Smooth, never frozen, never shaking
 - **The first element of a board lands within ~0.4 s of the board opening.** A board that shows only its blurred
@@ -93,7 +98,7 @@ When the reviewer points at earlier videos as the bar, study them on frames, not
 ## 7. Less text, more picture
 - One word or one short line per graphic. Sub-labels, chip clusters and captions under captions are the first thing to
   cut. A checklist reads best as short labels with **one big animated hero visual for the active item** beside it (a clock
-  racing for "any hour", a shield ticking for "insurance", a padlock clicking shut for "private").
+  racing for "any hour", a shield ticking for "secure", a padlock clicking shut for "private").
 - On-screen lines spoken in the first person stay in the first person ("follow me", not the speaker's name).
 
 ## 8. Data scenes (the strongest moments)

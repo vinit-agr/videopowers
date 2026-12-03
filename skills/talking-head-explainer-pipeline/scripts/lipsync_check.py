@@ -7,14 +7,17 @@ later one, so read the table stretch by stretch. Within about 3 frames is measur
 ~8 s give no reading. Confirm every flagged stretch by eye on a frame strip before fixing it.
 
 usage:
-  uv run --no-project --with numpy python lipsync_check.py VIDEO --mouth X,Y,W,H [--out analysis/lipsync.json]
+  uv run --no-project --with numpy python lipsync_check.py VIDEO --mouth X,Y,W,H [--out analysis/lipsync-check.json]
       [--cuts cuts.json] [--from S] [--to S] [--max-lag 18] [--warn 3]
---mouth is the mouth box as fractions of the frame (x, y, width, height; from analysis/head-box.json or a still).
+--mouth is the mouth box as fractions of the frame (x, y, width, height; from analysis/head-box.json or a still); a
+box reaching past the frame edge is clamped to the frame.
+--from/--to: seconds; --to must be after --from (without --to the check runs to the end).
 Use the preview proxy (720p is enough). On a render, check only stretches where the speaker is full frame (--from/--to).
 --cuts: a JSON list of jump-cut times in seconds (or {"cuts_s": [...]}); without it cuts are detected here.
 Frames are streamed in chunks, so memory stays small on a full-length video.
-Needs ffmpeg and ffprobe on PATH. Writes only --out."""
-import argparse, json, subprocess, sys
+Needs ffmpeg and ffprobe on PATH. Writes only --out, and refuses a file that isn't one of its own reports (the
+approved shifts live in their own file)."""
+import argparse, json, os, subprocess, sys
 import numpy as np
 
 W = 320  # analysis width; the mouth box is cropped from the full-size frame first
@@ -26,6 +29,16 @@ def probe(path):
     s = json.loads(r.stdout)["streams"][0]
     num, den = s["r_frame_rate"].split("/")
     return int(s["width"]), int(s["height"]), float(num) / float(den)
+
+
+def mouth_crop(x, y, w, h, vw, vh):
+    """The mouth box (fractions) as an even-sized ffmpeg crop (cw, ch, cx, cy) clamped inside a vw x vh frame."""
+    even = lambda v: int(v) // 2 * 2  # 4:2:0 video crops to even sizes and positions
+    lo = 8 if min(vw, vh) >= 8 else 2
+    cw, ch = min(max(lo, even(w * vw)), even(vw)), min(max(lo, even(h * vh)), even(vh))
+    cx = min(max(0, even(x * vw)), even(vw - cw))
+    cy = min(max(0, even(y * vh)), even(vh - ch))
+    return cw, ch, cx, cy
 
 
 CHUNK = 256  # frames read from ffmpeg at a time; memory stays flat however long the video is
@@ -92,12 +105,23 @@ def main():
     ap.add_argument("--max-lag", type=int, default=18, help="frames searched each way")
     ap.add_argument("--warn", type=float, default=3.0, help="flag stretches off by more than this many frames (the measure is noisy within ~3)")
     a = ap.parse_args()
+    if a.t0 < 0:
+        ap.error("--from must be 0 or more")
+    if a.t1 is not None and a.t1 <= a.t0:
+        ap.error(f"--to ({a.t1:g}) must be after --from ({a.t0:g})")
 
+    if a.out and os.path.exists(a.out):
+        try:
+            with open(a.out, encoding="utf-8") as f:
+                ours = "stretches" in json.load(f)
+        except (ValueError, TypeError):
+            ours = False
+        if not ours:
+            sys.exit(f"--out {a.out} exists and isn't a lip sync report (the approved shifts?): pick another file")
     vw, vh, fps = probe(a.video)
     x, y, w, h = [float(v) for v in a.mouth.split(",")]
-    even = lambda v: max(8, int(v) // 2 * 2)  # 4:2:0 video crops to even sizes
-    cx, cy, cw, ch = int(x * vw) // 2 * 2, int(y * vh) // 2 * 2, even(w * vw), even(h * vh)
-    dur = (a.t1 - a.t0) if a.t1 else None
+    cw, ch, cx, cy = mouth_crop(x, y, w, h, vw, vh)
+    dur = (a.t1 - a.t0) if a.t1 is not None else None
     mm, _ = diff_stats(frames(a.video, f"crop={cw}:{ch}:{cx}:{cy}", cw, ch, a.t0, dur))
     sh = int(round(W * vh / vw / 2) * 2)
     fd, level = diff_stats(frames(a.video, f"scale={W}:{sh}", W, sh, a.t0, dur))

@@ -1,6 +1,6 @@
 ---
 name: talking-head-explainer-pipeline
-description: End-to-end pipeline, in one run, that turns an editor's cut of a talking-head explainer (a founder or expert speaking to camera) plus its script into a finished b-roll and motion-graphics video in Remotion, on Mac, Linux or Windows. Runs end to end with sub-agents - environment and model setup, footage, audio and visual analysis, a lip sync check, speaker cutout from a Hugging Face matting model, word-level transcript and timeline, fact check, design decisions (grade, palette, fonts, style), an edit plan written first (fixes from the last video, recurring story devices, a beat sheet in the speaker's words), generated assets and music auditions, parallel chapter builders, storyboard contact sheets, an SFX pass and readiness check, 360p review rounds with before/after batches and versioning, and a verified high-quality 4K master - then an optional YouTube package and a teach step that turns the review notes into rules for the next video. Starts on the rough cut and re-anchors on the final cut. Carries proven craft rules - speaker always in the real room, a graphic for every sentence with each element landing on its spoken word, smooth dense motion measured against reference videos, one consistent surface style, words rising from behind the head, a real product demo on a laptop, feathered photoreal clips, moving chapter cards, emotion-matched music and subtle SFX. Uses its own look file and its own Remotion kit; for one motion-graphics stage at a time (project setup, layout, design package) use the mg-* skills instead. Use for "here is the final cut and the script, take it all the way to the master", "here is the rough cut, start the plan", "edit my talking-head video end to end", "make the next explainer", "add b-roll and motion graphics to this founder video".
+description: End-to-end editing of a talking-head explainer (a founder or expert speaking to camera) in one run. Use for "here is the final cut and the script, take it all the way to the master", "here is the rough cut, start the plan", "edit my talking-head video end to end", "make the next explainer", "add b-roll and motion graphics to this founder video". Turns the cut and its script into a finished b-roll and motion-graphics video in Remotion on Mac, Linux or Windows - footage and audio analysis, a lip sync check, speaker cutout, word-level transcript, fact check, an approved edit plan with recurring story devices, assets and music auditions, parallel chapter builders, storyboard sheets, 360p review rounds with versions, and a verified high-quality 4K master, then an optional YouTube package and a teach step that turns review notes into rules for the next video. Starts on the rough cut and re-anchors on the final cut. For one motion-graphics stage at a time use the mg-* skills instead.
 ---
 
 # Talking-head explainer pipeline
@@ -27,20 +27,23 @@ The craft rules in `references/taste.md` are binding: apply them without asking 
 
 Everything specific to one company (its look, its reviewer's rules, its renderer, its paid services, its libraries, its component library) lives in the content workspace, the folder that holds `videopowers.md`, under an optional `## Editing` section. How to find it, the keys, the fallbacks and the starter files: `references/workspace.md` (starter files in `templates/`). Read it at intake, before phase 0 finishes. With no workspace, the skill uses neutral defaults and the intake questions. Never hard-code a workspace path. When the workspace keeps one folder per video (`videos/<NN>-<slug>/`), that folder is the project, and its `script.md`, `said.md` and `packaging.md` are read in place.
 
+## Paths in this skill
+`scripts/...`, `references/...` and `templates/...` mean this skill's own folders. Call the scripts by absolute path (`<skill>/scripts/...`, where `<skill>` is the folder holding this file), from the project folder or `motion/` as each step says; sub-agents get the absolute paths in their brief.
+
 ## Unattended runs
-When the request says the run is unattended (an automated runner, no one watching), never ask mid-run: where this skill would ask or reach a gate, write `pipeline-progress.md` at the project root and stop with a one-line message; the next run reads it first and resumes. Several workspaces and no path given, or a sign-in needed: stop the same way. An answer to the waiting question that arrives in the new request is written word for word into `plan/approvals.md` before going on; only the user's own words ever approve. Long jobs run as resumable steps that each finish well inside the shell's foreground limit (10 minutes in Claude Code), or in the background when the runner tracks them: a background job dies when the run ends. Details: `references/questions.md`, "Unattended runs".
+When the request says the run is unattended (an automated runner, no one watching), never ask mid-run: where this skill would ask or reach a gate, write `pipeline-progress.md` at the project root and stop with a one-line message; the next run reads it first and resumes. Several workspaces and no path given, a sign-in needed, or the next step waiting on the final cut (everything the rough cut allows is done): stop the same way. An answer to the waiting question that arrives in the new request is written word for word into `plan/approvals.md` before going on; only the user's own words ever approve. Long jobs run as resumable steps that each finish well inside the shell's foreground limit (10 minutes in Claude Code), or in the background when the runner tracks them: a background job dies when the run ends. Details: `references/questions.md`, "Unattended runs".
 
 ## How the work runs
-1. **Plan first.** Nothing is built before the edit plan (`plan/edit-plan.md`, template `templates/edit-plan.md`) is approved: the last video's notes as checkable fixes, 6-9 recurring devices invented for this story, a beat sheet quoted from the speaker's words, what changes between rough and final cut, and the decisions for the user (`references/phase-03-decisions-and-plan.md`).
+1. **Plan first.** Nothing is built before the edit plan (`plan/edit-plan.md`, template `templates/edit-plan.md`) is approved at G1: the last video's notes as checkable fixes, 6-9 recurring devices invented for this story, a beat sheet quoted from the speaker's words, what changes between rough and final cut, and the decisions for the user (`references/phase-03-decisions-and-plan.md`). The lead proposes the devices and the look, chapter planners draft their beat rows from that draft, the lead merges them, and G1 approves the whole plan. Look options and a new look's test are sheets of stills on real frames, part of the G1 package; nothing renders before G1.
 2. **Start on the rough cut.** The plan, the one-off graphics (stills on rough-cut frames), logos, captures and music auditions all run on the rough cut. When the final cut lands, re-anchor everything on it by quoted words and list what changed (`references/phase-02-transcript-and-timeline.md`, 2.5). The lip sync check, cutout, face-time balance, shot edges on jump cuts and the storyboard wait for the final cut.
 3. **Parallel by chapter.** Chapter builders start their one-off graphics as soon as the plan is approved; graphics, music and SFX run at the same time. One shared brief, one owner per file; the lead integrates and checks the files on disk (`references/subagents.md`).
-4. **Show real frames, render on the user's go.** Review sheets are exact frames of the real edit, three per beat (landing, mid-build, settled), with the spoken words under each. A full render (360p or 4K) starts only when the user says so, inside any render budget the user sets; motion questions are answered with short local renders of the moment. The editor downloads and checks every render before showing it.
+4. **Show real frames, render on the user's go.** Review sheets are exact frames of the real edit, three per beat (landing, mid-build, settled), with the spoken words under each. A full render (360p or 4K) starts only when the user says so, inside any render budget the user sets; motion questions are answered with short local renders of the moment. The agent downloads and checks every render before showing it.
 
 ## Phases (run in order; each file is a full procedure)
 | # | Phase | File | Runs as | Gate |
 |---|---|---|---|---|
-| 0 | Setup: workspace, platform, tools, models | `references/phase-00-setup.md` | background sub-agent, starts first | - |
-| 1 | Ingest and analyze footage, audio and visuals; lip sync check; cutout; two proxy sets | `references/phase-01-ingest-and-analyze.md` | 3 parallel sub-agents | lip sync: tell the user before fixing |
+| 0 | Setup: workspace, project folders, platform, tools, models, Remotion project | `references/phase-00-setup.md` | lead (workspace, folders), then a background sub-agent | - |
+| 1 | Ingest and analyze footage, audio and visuals; lip sync check; cutout; two footage sets | `references/phase-01-ingest-and-analyze.md` | 3 parallel sub-agents | lip sync: tell the user before fixing |
 | 2 | Transcript and timeline; re-anchor on the final cut | `references/phase-02-transcript-and-timeline.md` | sub-agent | - |
 | 3 | Fact check, decisions and the edit plan | `references/phase-03-decisions-and-plan.md` | lead + parallel planners + fact checker | **G1 edit plan (and look)** |
 | 4 | Assets (logos, captures, clips, music auditions, SFX) | `references/phase-04-assets.md` | parallel sub-agents, alongside phase 5 | **G1c music picked after listening** |
@@ -65,7 +68,7 @@ Phases 0-2 overlap: setup downloads models in the background while the analysis 
 - `references/platforms.md`: Mac, Linux and Windows commands (GPU, encoders, paths, shell).
 - `references/lessons.md`: failures that cost hours, and the fix.
 - `templates/`: starter files:
-  - `templates/edit-plan.md`: the edit plan, copied to `plan/edit-plan.md` for every video
+  - `templates/edit-plan.md`: the edit plan, copied once to `plan/edit-plan.md` for every video (phase 0)
   - `templates/editing-section.md`: the `## Editing` snippet to paste into `videopowers.md`
   - `templates/style.md`, `templates/notes.md`, `templates/renderer.md`, `templates/services.md`, `templates/libraries.md`
   - `templates/speaker-on-camera.md`: an optional section for a speaker file
@@ -76,8 +79,8 @@ Phases 0-2 overlap: setup downloads models in the background while the analysis 
   - `lipsync_check.py`: lips against voice, per stretch between jump cuts
   - `gap_audit.py`: finds stretches with nothing on screen
   - `quiet_points.py`: silent points for cuts and cards
-  - `render_4k_chunks.sh`: resumable local 4K render
-  - `word_times.py`: when a phrase is spoken (placing beats and cue words)
+  - `render_4k_chunks.sh`: resumable chunked local render (the 4K master; previews too when a run is unattended)
+  - `word_times.py`: when a phrase is spoken (placing beats and cue words), by the same exact-match rule as the motion kit; it prints `MISSING <phrase> (<reason>; nearest: ...)` and exits 1 when a phrase isn't found: fix the phrase in the plan, never ignore it
   - `edit_frames.mjs` and `edit_sheet.py`: review sheets of exact frames from the real edit, three per beat
   - `motion_density.py`: how much of a video moves and where it sits still (versions against reference videos)
   - `text_jitter.py`: whether settled text holds still
@@ -88,43 +91,51 @@ Helpers along the way, if the user has them: a Remotion best-practices skill (co
 
 ## Interruptions: one card and the gates
 1. **Intake card once, at the start** (`references/questions.md`), after reading the workspace, with defaults pre-selected. Ask only what the workspace doesn't answer. Its answers approve local analysis jobs and stills for this video; paid generation and renders follow the approvals in the workspace services and renderer files, or are asked.
-2. **Gates, in this order** (one row each in `plan/approvals.md`):
+2. **Gates, in this order** (one row each in `plan/approvals.md`; G1c runs alongside the build and can come before G1b):
    - **G1:** the edit plan (and look). Nothing is built before it.
    - **G1b:** the storyboard: contact sheets of real final-cut frames per chapter, finished graphics only.
    - **G1c:** the music, picked by the user after listening to auditions under the voice.
-   - **Readiness** (reported, not asked): SFX pass, transitions check, everything in place, checks pass.
+   - **Readiness** (reported, not asked): SFX pass, transitions check, everything in place, checks pass. Unattended, it is logged in `plan/approvals.md` and the run goes straight on to the G2 question.
    - **G2:** the go for each 360p, then each notes batch. No render starts in a fix round without a new go.
    - **G3a:** approval of the 4K render: its estimated time locally, or its estimated cost on a cloud renderer. Always asked.
-   - **G3b:** the verified master.
+   - **G3b:** the verified master (reported, not asked unless verification failed; unattended, logged and the run goes on).
    - **G4:** the teach proposals the user ticks.
-   - Phase 8 adds one pick.
+   - Phase 8 adds one pick (title and thumbnail), logged in `plan/approvals.md`.
 3. **Stop between gates only when:**
    - a paid batch or render would pass the budget or needs approval
    - a fact can't be verified
    - the footage contradicts the script or plan, or the lip sync is off
    - something would be deleted or published
    - a needed tool can't be installed
+   - the next step needs the final cut and it hasn't arrived (`references/questions.md`)
 4. **Never re-ask** what `taste.md`, the workspace files, `plan/decisions.md` or `plan/approvals.md` already decide. An approved design is locked: a later, wider revision never changes it unless the user names it.
 5. **Status:** one short paragraph when asked. Notes typed while you work arrive queued: they are binding; log each one, apply it and confirm it.
 6. **Feedback is direction:** write the pattern behind the notes and apply it to the whole video, not only the quoted timestamps.
 
-## Project layout (create in phase 0)
+## Project layout (create at the start of phase 0)
 The project is the video's folder in the workspace (`videos/<NN>-<slug>/`) when it has one, else the folder the user names.
 ```
 <project>/
   pipeline-progress.md  phase, gate, next step and inputs (written at every gate; read first on a resume)
   source/        rough-cut.mp4, final-cut.mp4, script.md (originals, never modified; in a video folder the script stays at its root)
-  analysis/      probe.json, slots.json, jumpcuts.json, loudness.json, lipsync.json, frames/, head-box.json, analysis.md
+  analysis/      env.json, probe.json, slots.json, jumpcuts.json, loudness.json, lipsync-check.json, lipsync-shifts.json,
+                 cutouts.json (the behind-head windows, both sets), frames/, head-box.json, analysis.md
   transcript/    words.json, sentences.json, sections.json
-  plan/          edit-plan.md, approvals.md, fact-check.md, decisions.md, final-cut-changes.md, segment-rules.md,
-                 storyboard/, roundN/ (before/after pairs), versions.md
+  plan/          edit-plan.md, approvals.md, fact-check.md, decisions.md, segments.json, beats.json, segment-rules.md,
+                 reference-playbook.md (if any), final-cut-changes.md, storyboard/, roundN-feedback.md,
+                 roundN/ (before/after pairs), versions.md, teach-proposals.md
   feedback.md    every note, one typed line each (phase 9 reads it)
-  assets/        ill/, clips/, music/ (+ auditions/), sfx/, logos/   (+ CREDITS.md at the root)
-  motion/        Remotion project; public/footage/ holds both proxy sets
+  assets/        ill/, clips/, music/ (+ auditions/), sfx/, logos/ (the source of truth; copied into motion/public/)
+  CREDITS.md     every generated or third-party asset with its source and licence
+  motion/        Remotion project (package.json with the pinned version, src/, remotion.config.ts, sfx-plan.md)
+    public/          preview set: footage/proxy.mp4, footage/cutout_<startframe>.webm, copies of cutouts.json and
+                     lipsync-shifts.json; the assets builders use
+    public-master/   final set: footage/master-4k.mp4, footage/cut_<startframe>.webm, the same JSON copies and assets
   versions/      vN-src snapshots
-  renders/       <video>_vN_preview_360p_<change>.mp4, <video>_vN_master_4k.mp4
-  youtube/       (phase 8)
+  renders/       <video>_vN_preview_360p_<change>.mp4, <video>_vN_master_4k_raw.mp4, <video>_vN_master_4k.mp4
+  youtube/       subtitles.srt (draft in phase 2), titles, thumbnails, description, upload-notes.md (phase 8)
 ```
+Models are not kept in the project: they live in one per-user cache, `~/.cache/talking-head-explainer-pipeline/models/` (on Windows `%LOCALAPPDATA%/talking-head-explainer-pipeline/models/`), so every video reuses them (phase 0, 0.3).
 
 ## Definition of done
 - **The 4K master is verified and handed over** (its path given to the user): frame count, 3840×2160, −14 LUFS, ≤ −1 dBTP, lips in sync across the whole video, no timecode, no burned subtitles, no flashes.

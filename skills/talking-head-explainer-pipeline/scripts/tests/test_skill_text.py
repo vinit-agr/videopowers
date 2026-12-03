@@ -91,6 +91,33 @@ class SkillTextTest(unittest.TestCase):
         text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
         self.assertRegex(text, r"\A---\nname: talking-head-explainer-pipeline\ndescription: .+\n---\n")
 
+    def test_description_length(self):
+        """Skill descriptions are capped at 1,024 characters; keep this one under it."""
+        text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        front = text.split("\n---\n", 1)[0]
+        descs = re.findall(r"^description: (.+)$", front, re.M)
+        self.assertEqual(len(descs), 1)
+        self.assertLessEqual(len(descs[0]), 1024, len(descs[0]))
+        self.assertNotIn(": ", descs[0], "a colon and space in a plain YAML scalar breaks the frontmatter")
+
+    def test_shared_decisions_in_docs(self):
+        """Cutouts per window with an index, two public folders, the cut's own frame rate, the beats file, the
+        render command's raw-then-final master names."""
+        def read(f):
+            return (SKILL / f).read_text(encoding="utf-8")
+        p1, p5, p7 = read("references/phase-01-ingest-and-analyze.md"), read("references/phase-05-build.md"), \
+            read("references/phase-07-final-render.md")
+        for t in [p1, p7]:
+            for s in ["analysis/cutouts.json", "public-master"]:
+                self.assertIn(s, t)
+        self.assertIn("cutout_<startframe>.webm", p1)
+        self.assertNotIn("Remotion at 30 fps", p5)
+        self.assertIn("--comp <Video>-vN-Preview", p5)
+        self.assertIn("plan/beats.json", read("references/phase-03-decisions-and-plan.md"))
+        self.assertIn("_master_4k_raw.mp4", p7)
+        self.assertIn("--public-dir public-master", p7)
+        self.assertNotIn("render one 40", read("references/phase-03-decisions-and-plan.md"))
+
     def test_named_files_exist(self):
         text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
         refs = named_in(text, "references") + named_in(text, "templates")

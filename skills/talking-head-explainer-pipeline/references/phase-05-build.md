@@ -6,11 +6,12 @@ Starts the moment G1 is approved, alongside phase 4. Work that needs exact pictu
 - One 1-frame composition per beat over an extracted frame of the cut at its moment; captions under each still: time and
   the quoted words; at most 18 per sheet.
 - **Behind-head words:** make a cutout of the few rough-cut frames they need from the start (`scripts/matte_onnx.py`
-  with `--start/--dur` on a 1 s window) and show the word's motion as a strip of frames, so the device is judged as it
+  with `--start/--dur` on the window, `--provider auto`; named and indexed like the final-cut cutouts, phase 1, C.4, and
+  remade on the final cut) and show the word's motion as a strip of frames, so the device is judged as it
   will play. A word lifted above the head because no cutout exists looked broken to the reviewer.
 
 ## 5.1 The lead builds the framework and the reference
-- **Composition:** Remotion at 30 fps (or the cut's frame rate), timeline = final cut 1:1. A 2560×1440 composition works well: scale 1.5 gives 4K and 0.25 gives 360p. Every position and size is a proportion of the frame (`references/taste.md`), so another size only changes the scales.
+- **Composition:** Remotion at the cut's own frame rate (from `analysis/probe.json`, e.g. 30000/1001; never a hard-coded 30), timeline = final cut 1:1. A 2560×1440 composition works well: scale 1.5 gives 4K and 0.25 gives 360p. Every position and size is a proportion of the frame (`references/taste.md`), so another size only changes the scales.
 - **Shared kit (lead-only)** in `motion/src/lib/`:
   - the shot system: full, left/right with the dark side fade, nudge, clip split, broll, full-screen graphics; a two-stage cover (room cover first, content second; content leaves first, room returns last) at every full-screen and card edge
   - Emerge and echo words over the cutout
@@ -25,15 +26,18 @@ Starts the moment G1 is approved, alongside phase 4. Work that needs exact pictu
   - the **motion kit** from `templates/motion/` (word cues, kinetic text, counts, typing, cascade, sweep, small float,
     the beat context and the two-stage fades with carried rooms) and the rules in `references/motion.md`
   - the **camera layer:** live footage per segment with a slow push on face shots and a creep on side shots; the
-    cutout layer follows the same transform
+    cutout layer follows the same transform and picks its file from `cutouts.json` (read with `staticFile()`): the window
+    that contains the source frame (start_frame <= frame <= end_frame), played offset by (frame - start_frame); never a
+    lookup by the beat's start frame
   - **boards blur the live footage** (same footage, same camera, blur and darkening ramping with the room); the camera
     returns to the full frame under every board
   - the **beat table** in the main composition: start on the cue word, end at the next beat or a hold limit; extend a
     beat over a gap under ~0.6 s; carry the room when two beats in a row share a layout; never cross a slot
-  - a **4K master composition** that switches footage and cutouts through a React context (`MasterCtx`), not an input
-    prop, so it renders the same on a renderer that can't pass props
+  - a **4K master composition** (`<Video>-vN-Master`) that switches to the final file names through a React context
+    (`MasterCtx`), not an input prop, so it renders the same on a renderer that can't pass props; it is bundled with
+    `--public-dir public-master` (phase 1, "Two footage sets")
 - **Layer order:** side/cutaway above the cutout, full-screen above all. That stops a double speaker.
-- **The footage switch** between the preview and final sets.
+- **The footage switch** between the preview set (`public/`) and the final set (`public-master/`).
 - **The hook is the reference.** Build it fully, render its review sheet from the real edit (three frames per beat,
   5.4), and critique it until it meets `taste.md` and `references/motion.md`.
 - **Builder rules:** write `plan/segment-rules.md`, the binding rules every builder gets:
@@ -84,7 +88,11 @@ Brief each one with the template in `references/subagents.md`. They start while 
 ## 5.4 Storyboard (Gate G1b)
 - **Sheets of exact frames from the real edit, per chapter:** three frames per beat (landing, mid-build, settled), one
   per clip, each labelled with its time and the words spoken at that moment (`scripts/edit_sheet.py`, which renders by
-  frame number from the full composition with `scripts/edit_frames.mjs`).
+  frame number from the full composition with `scripts/edit_frames.mjs`). From the project folder:
+  `uv run --no-project --with pillow python <skill>/scripts/edit_sheet.py <chapter> FROM TO --beats plan/beats.json
+  --captions transcript/sentences.json --motion motion --comp <Video>-vN-Preview` (FROM and TO in seconds; the frame rate
+  comes from the composition; sheets go to `plan/storyboard/`). `plan/beats.json` is written in phase 3 after G1 (3.6)
+  and regenerated whenever the plan changes.
 - **Finished graphics only.** No "before" frames, no isolated stills on a plain background, no placeholders.
 - Look at every sheet yourself first (overlaps, empty frames, text overflow, the wrong graphic for the words, two beats
   saying the same line), fix, re-make. Open sheets under a new file name each time: image viewers can cache an older

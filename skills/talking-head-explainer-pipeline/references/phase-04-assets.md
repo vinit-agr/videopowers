@@ -41,7 +41,10 @@ When the speaker walks through a product, record the real product (`references/d
 - **Earlier videos the speaker mentions:** their real thumbnails and titles from the channel; ask the user for the channel if you don't know it.
 - **Web captures:** one large browser window at a time, never two small ones side by side. Crop to the one key line or block the speaker talks about, with crop edges in margins or between lines, never through words. If the platform can't record the screen, ask the user for their own recording.
 
+## Where assets go
+Every asset is saved under `assets/` (`ill/`, `clips/`, `music/`, `sfx/`, `logos/`), never only inside `motion/`. The lead copies them into `motion/public/` for the builders and previews and into `motion/public-master/` for the master bundle; a changed asset is a new file in `assets/` (phase 6, 6.4), then copied again.
+
 ## Credits
 Add every asset to `CREDITS.md` with its source, model, payer, licence and date.
 
-**Done when:** every asset in the plan exists, has passed critique, and is in `motion/public/` with a still for each clip, and the music is picked (G1c).
+**Done when:** every asset in the plan exists, has passed critique, and is in `assets/` with a still for each clip (`assets/` is the source of truth; the lead copies what the builders use into `motion/public/`, and into `motion/public-master/` before the master), and the music is picked (G1c).

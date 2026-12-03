@@ -1,7 +1,9 @@
-<!-- Copy to plan/edit-plan.md for every video. The lead writes it FIRST, from the word-timed transcript (the rough cut
-     is enough), before any graphic, beat table or render. The user approves it at G1 (plan/approvals.md), then the
-     planners and builders follow it; they do not re-invent it. Every beat is anchored to the speaker's quoted words,
-     so it re-times on the final cut. Numbers: only what the speaker says AND plan/fact-check.md backs. -->
+<!-- Phase 0 copies this once to plan/edit-plan.md (never over an existing plan). The lead drafts the fixes, devices and
+     beat sheet FIRST, from the word-timed transcript (the rough cut is enough), before any graphic or render. Chapter
+     planners then draft their beat rows from that draft, the lead merges them, and the user approves the whole plan at
+     G1 (plan/approvals.md). After G1 the builders follow it; they do not re-invent it. Every beat is anchored to the
+     speaker's quoted words, so it re-times on the final cut. Numbers: only what the speaker says AND
+     plan/fact-check.md backs. -->
 
 # <video> edit plan (v0)
 

@@ -42,7 +42,7 @@ A key with no line falls back to the file of that name at the top of the workspa
 When `## Paths` has a `videos` key, each video has a folder `videos/<NN>-<slug>/` (content-ideation's format):
 - **The project is that folder.** Find it by the registry row's `folder`, or by the title or number the user gives; create the editing folders (SKILL.md, "Project layout") inside it. No such folder: the folder the user names.
 - **Read in place:** `script.md` (the script), `said.md` (when present: the words of the final cut when it wasn't read word for word; it wins over `script.md` for what was said, in phase 2's alignment and on-screen wording), `packaging.md` and `thumbnail.html` (phase 8 starts from them), `research.md` (sources for the fact check).
-- **Status sync** when opening the folder: content-ideation's rule (forward only). The registry has no status for an edited video (`recorded` and `published` are the human's), so at the end append ` · edited <YYYY-MM-DD>: <master file>` to the row's note; never change its status or a human's text.
+- **Registry: this skill never changes the status.** It doesn't run content-ideation's status sync: by the edit the status is the human's (`recorded`, `published`), and the registry has no status for an edited video. At the end it appends ` · edited <YYYY-MM-DD>: <master file>` to the row's note, and never changes a human's text.
 
 ## Shared files this skill reads
 

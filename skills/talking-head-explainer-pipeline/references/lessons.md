@@ -46,7 +46,7 @@ Each line: what went wrong, then the rule now. The rule itself lives in the file
 - **Every Remotion mix peaked near 0 dBTP:** a limiter pass after the render, video stream copied.
 
 ## Review and rendering
-- **A render was shown before the editor had watched it, and one had failed checks:** download, QA and watch every render first (`references/render-delivery.md`).
+- **A render was shown before the agent had watched it, and one had failed checks:** download, QA and watch every render first (`references/render-delivery.md`).
 - **A render was started before the changes were seen:** fixes come back as one batch of before/after pairs and short clips; the next render only on the user's go (phase 6, 6.3).
 - **Notes were hard to check one by one:** a before/after pair per note at the same moment, in the user's numbering.
 - **A version couldn't be re-rendered after later edits; QA tested a source that changed during a bundle:** snapshot every rendered version; no edits while a render bundles.
@@ -54,7 +54,7 @@ Each line: what went wrong, then the rule now. The rule itself lives in the file
 - **Timecode badge baked into a final:** toggle it off; check in verification.
 - **Ghost second speaker:** frames restart at 0 inside a Remotion Sequence; offset the cutout; check layer order.
 - **A React hook after an early return crashed a 4K render:** call all hooks first.
-- **Per-chunk audio mixing failed:** render muted chunks, attach one verified soundtrack.
+- **Per-chunk compressed audio left gaps at the joins:** chunks carry uncompressed sound and the join encodes it once. A soundtrack taken from an earlier render missed the fixes made after it.
 - **Exit codes reported failure after success:** verify the output file.
 - **Cloud estimates ran two to three times the bill:** still estimate every time; log quote and bill.
 

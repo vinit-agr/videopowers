@@ -3,7 +3,7 @@
 These are the craft rules of the pipeline. Motion, density, surfaces and the review of builds have their own binding
 file, `references/motion.md`; read it with this one. Apply them without asking; change one only if the user says so for the new video. The look itself (colours, fonts, icon style, illustration style, thumbnails) comes from the workspace style file, or from `plan/decisions.md` when there is none (`references/workspace.md`). Every builder also reads the workspace editing notes: the reviewer's own rules win over the defaults here.
 
-Sizes below are proportions of the frame, so they hold at any composition size: `W` is the frame width, `H` the frame height (in brackets, the pixels at a 2560×1440 composition, 30 fps, which scales by 1.5 to 4K).
+Sizes below are proportions of the frame, so they hold at any composition size: `W` is the frame width, `H` the frame height (in brackets, the pixels at a 2560×1440 composition, which scales by 1.5 to 4K).
 
 ## 1. The speaker
 - **Always in the real room, one continuous shot.** Cutting away from the real room, or between takes of the speaker, breaks the viewer's trust in the person. Shots:
@@ -44,7 +44,7 @@ Measure the head box from stills first (`analysis/head-box.json`, phase 1): the 
 - Hold at least max(2.5 s, 1 s + 0.3 s × words); don't swap lines faster than 2.5 s; quotes hold ≥ 2.8 s after the last word and fade softly.
 - Exits fade or shrink in place, calmly (motion, section 8), never slide behind the head.
 - **Words behind the head:** text emerges from behind the speaker to both sides. Only the last few letters may tuck behind; whole words are never hidden. When a new line arrives, older lines step back, shrink and rise together.
-- **Echo words:** for the one idea the speaker stresses, a huge uppercase word behind the head, letters drop in, outlined echoes fade downward. Only the speaker's **exact words**, landing on the frame they are said, about one per chapter; a word he never says reads as wrong.
+- **Echo words:** for the one idea the speaker stresses, a huge uppercase word behind the head, letters drop in, outlined echoes fade downward. Only the speaker's **exact words**, landing on the frame they are said, about one per chapter; a word they never say reads as wrong.
 - **Big dropping numerals** for "Number 1 / point 2"; step lists use numbered tiles (01, 02…) with the current one lit.
 - Quotes on screen use the source wording exactly.
 
@@ -83,10 +83,10 @@ Measure the head box from stills first (`analysis/head-box.json`, phase 1): the 
   - forms stalling and turning the loss colour
   - a calendar with a circled day
   - charts growing with ticks
-  - a reminder phone stamped "No difference"
+  - a reminder card stamped "Same result"
   - case cards flipping from the loss colour to the good colour
   - a journey stepper with a travelling dot
-  - signposts for "only two choices", an hourglass for waiting, an envelope flying off for a message into nothing, a week of days turning into question marks, a spotlight on the one message that is "all she gets"
+  - signposts for "only two choices", an hourglass for waiting, an envelope flying off for a message into nothing, a week of days turning into question marks, a spotlight on the one reply that is "all you get"
   - a checklist with short labels and one big animated visual for the active item
   - a data scene: big number, an object row cascading in, one state change, one light sweep
 

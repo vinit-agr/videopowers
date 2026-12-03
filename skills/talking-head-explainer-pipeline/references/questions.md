@@ -10,7 +10,7 @@ Read the workspace first (`references/workspace.md`): the `## Editing` files, `p
 | Q3 | Brand colours, logo and brand font, if any | the style file | Ask for the brand's site or logo; the look is then decided at G1. |
 | Q4 | Is there an earlier project or a component library to reuse (kit, components, SFX, cards)? And the last video's notes? | the libraries file, the `components` key, the last video's `feedback.md` | Reuse the latest approved one as the method and the quality bar; components only at a 100 % fit; the last video's notes become fixes in the edit plan. |
 | Q5 | Paid generation: which services (images, clips, music, SFX), on whose account, the budget cap, and what is pre-approved | the services file | No paid generation without a yes: show each batch with its cost from the provider's pricing and ask. |
-| Q6 | Look | the style file | The style file as is. Without one: a look test (one section) at G1. |
+| Q6 | Look | the style file | The style file as is. Without one: a look test (a sheet of stills of one section on real frames) at G1. |
 | Q7 | Photoreal clips: how many and which model | the services file | Up to ~10, no faces, 6 s each. The user names the model (for example a text-to-video model on their video service). |
 | Q8 | Colour grade | the style file | None. Alternative: 3 looks on a real frame at G1. |
 | Q9 | Where to render, the cap, and how many full renders the user wants to see | the renderer file | Local: 360p previews at scale 0.25, the 4K master as resumable chunks. Each full render on the user's go (the first 360p may be pre-approved here); with a cloud renderer, inside the cap the user gives. The 4K master is always asked separately at G3a. |
@@ -25,9 +25,10 @@ Read the workspace first (`references/workspace.md`): the `## Editing` files, `p
 - **G2, each 360p:** "Approve this preview for 4K, or send notes?" The first time, also ask about the music level, unless the editing notes settle it.
 - **G2, each notes batch:** "Approve these fixes?" (all before/after pairs and clips of the round at once)
 - **G3a, before the 4K render:** "Approve the 4K render of vN at high quality: est. <time locally, or $X, Y GB, Z frames on the cloud renderer>?" Show any renderer block.
-- **G3b, after the render:** give the path of the verified master. Ask nothing unless verification failed.
+- **G3b, after the render:** give the path of the verified master. Ask nothing unless verification failed. Unattended: no stop; log it in `plan/approvals.md` and go on (phase 8 or 9).
+- **Readiness (phase 5):** reported, not asked. Unattended: no stop of its own; log it and stop at the G2 go that follows.
 - **G4, teach:** "Tick the proposals to keep." (`references/phase-09-teach.md`)
-- **Phase 8:** "Which title and which thumbnail?"
+- **Phase 8:** "Which title and which thumbnail?" Log the pick in `plan/approvals.md` (the user's words).
 
 ## Only when it comes up
 - **A paid batch would pass the cap, or isn't pre-approved:** show the batch, cost and payer, and ask.
@@ -49,7 +50,8 @@ These are already decided, by `taste.md` or, once G1 is approved, by `plan/decis
 When the request says no one is watching (an automated runner), nothing is asked mid-run:
 - **Every question above becomes a stop.** At the intake card, a gate, or an "only when it comes up" case: write `pipeline-progress.md`, add the question to it, and end the run with one line naming the file. Defaults on the intake card apply without asking; paid batches and renders still need an approval written in the workspace files or `plan/approvals.md`.
 - **Several workspaces and no path in the request:** stop with the list; the next request names the path. **A sign-in is needed** (cloud renderer, a service): stop with what to sign in to; never wait or sign in.
-- **Long jobs** (downloads, cutouts, proxies, renders) never run as one long foreground command: an agent's shell cuts a foreground command off after a few minutes (10 in Claude Code), and a background job dies when the run ends unless the runner tracks it. Split each into resumable steps that each finish well inside that limit, skipping any step whose output is already on disk: the cutouts one behind-head window per step (`scripts/matte_onnx.py --start --dur`); the proxy in stretches of the cut (ffmpeg `-ss -t`, same settings, keyframes at the joins), joined with ffmpeg's concat without re-encoding; the 360p and 4K renders with `scripts/render_4k_chunks.sh` and `MAX_CHUNKS=1`, one chunk of about 5 minutes per step (`-` in place of the preview for the 360p, so the chunks carry the sound; `references/render-delivery.md`); downloads one file per step. Or, when the runner tracks background jobs, start them in the background and check their logs. List any job still running, and the steps still to do, in the progress file.
+- **Waiting on the final cut:** when everything the rough cut allows is done (the plan approved or waiting at G1, one-off graphics, logos, captures, music auditions) and the next step needs the final cut (lip sync, cutouts, storyboard, renders), write `pipeline-progress.md` with status `waiting`, gate `final cut`, the question "Put the final cut at `source/final-cut.mp4` (or name its path)" and what was done on the rough cut, then stop. The next run checks `source/` (or the path in the request) first, and goes on with the re-anchor (phase 2, 2.5) when it is there.
+- **Long jobs** (downloads, cutouts, proxies, renders) never run as one long foreground command: an agent's shell cuts a foreground command off after a few minutes (10 in Claude Code), and a background job dies when the run ends unless the runner tracks it. Split each into resumable steps that each finish well inside that limit, skipping any step whose output is already on disk: the cutouts one behind-head window per step (`scripts/matte_onnx.py --start --dur --provider auto`, skipping windows whose file is already listed in `analysis/cutouts.json` and on disk); the proxy in stretches of the cut (ffmpeg `-ss -t`, same settings, keyframes at the joins), joined with ffmpeg's concat without re-encoding; the 360p and 4K renders with `sh <skill>/scripts/render_4k_chunks.sh BUNDLE COMP TOTAL_FRAMES ../renders/OUT.mp4 STEP` from `motion/` and `MAX_CHUNKS=1`, one chunk of about 5 minutes per step (`references/render-delivery.md`); downloads one file per step. Or, when the runner tracks background jobs, start them in the background and check their logs. List any job still running, and the steps still to do, in the progress file.
 - **No live preview** between gates (phase 6); show results only in the batch at the gate.
 
 `pipeline-progress.md` (rewritten at every stop, also in interactive runs, so any run can resume):
@@ -57,7 +59,7 @@ When the request says no one is watching (an automated runner), nothing is asked
 # Pipeline progress
 - status: waiting | stopped | done
 - phase: <N> <name>
-- gate: <G1 ... G4, phase 8 pick, or the stop reason>
+- gate: <G1 ... G4, phase 8 pick, final cut, or the stop reason>
 - question: <what the user must answer, with the files to look at>
 - answer goes in: plan/approvals.md (the user's words), or the file named here
 - next step: <what the next run does first>

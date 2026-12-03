@@ -29,7 +29,7 @@ def levels(src, start, length):
                           "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True, check=True).stdout
     x = np.frombuffer(raw, np.int16).astype(float) / 32768
     win, hop = 320, 160  # 20 ms windows every 10 ms
-    rms = np.array([np.sqrt(np.mean(x[i:i + win] ** 2) + 1e-12) for i in range(0, len(x) - win, hop)])
+    rms = np.array([np.sqrt(np.mean(x[i:i + win] ** 2) + 1e-12) for i in range(0, len(x) - win + 1, hop)])
     return 20 * np.log10(rms) if len(rms) else np.zeros(0)
 
 

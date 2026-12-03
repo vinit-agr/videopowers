@@ -3,7 +3,7 @@
 One sub-agent, which can start as soon as the voice is at the delivery loudness. Run it on the rough cut first if that is what exists, and again on the final cut (2.5).
 
 ## 2.1 Word-level transcript
-- Use faster-whisper with `word_timestamps=True`, `condition_on_previous_text=False` and `vad_filter=False`. Otherwise Whisper drops restarts and repeats, or invents false ones. Use the GPU if present (`references/platforms.md`). Decode the audio with ffmpeg to 16 kHz mono first; passing the video file straight in crashes some decoders. If the decoder still fails on the WAV (newer PyAV versions), load it with Python's `wave` module into a float32 array and pass the array to `transcribe()`. On a CPU, large-v3 takes about twice the cut's length; run heavy analysis jobs one after another, not alongside.
+- Use faster-whisper with `word_timestamps=True`, `condition_on_previous_text=False` and `vad_filter=False`. Otherwise Whisper drops restarts and repeats, or invents false ones. Use the model, device and compute type `env_check.py` recommends (`analysis/env.json`, `recommend.whisper`; `references/platforms.md`). Decode the audio with ffmpeg to 16 kHz mono first; passing the video file straight in crashes some decoders. If the decoder still fails on the WAV (newer PyAV versions), load it with Python's `wave` module into a float32 array and pass the array to `transcribe()`. On a CPU, large-v3 takes about twice the cut's length; run heavy analysis jobs one after another, not alongside.
 - Save `transcript/words.json` as `[{w, s, e}]` in cut seconds.
 - **Fix names** against the script and the workspace (the speaker file, `profile.md`): the speaker's name, organisations, product names and acronyms.
 
@@ -25,7 +25,7 @@ One sub-agent, which can start as soon as the voice is at the delivery loudness.
   - `kin(text, anchorPhrase)`: kinetic words timed to the speech
   - `SLOTS`, `CUTS`: the chapter slots and the jump cuts
 
-  A phrase that doesn't match must throw an error naming the phrase and the beat, so builders fix it instead of guessing (the motion kit's `findPhrase` in `templates/motion/cue.tsx` does).
+  Phrases match by one rule everywhere (the motion kit's `findPhrase(phrase, from, beat)` in `templates/motion/cue.tsx` and `scripts/word_times.py`): exact match of normalised words (lowercase, apostrophes dropped, punctuation stripped, digits and words as written), searched at or after the given time with a fixed 0.3 s look-back; no fuzzy match. A phrase that doesn't match throws an error naming the phrase, the beat and the nearest candidate, so builders fix it instead of guessing.
 
 ## 2.4 Subtitles draft
 Write `youtube/subtitles.srt` from `words.json` now (phase 8 remakes it from the final transcript). **Never burn subtitles into the video.**

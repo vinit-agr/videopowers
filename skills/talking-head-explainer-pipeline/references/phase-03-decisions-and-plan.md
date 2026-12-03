@@ -1,6 +1,10 @@
 # Phase 3. Fact check, decisions and the edit plan → Gate G1
 
-Inputs: script, transcript (the rough cut is enough), sections, analysis, the last video's notes, and the workspace (style file, editing notes, component library, `profile.md`; `references/workspace.md`). The fact check and the decisions run in parallel with the lead's edit plan; section planners follow once the plan's devices exist.
+Inputs: script, transcript (the rough cut is enough), sections, analysis, the last video's notes, and the workspace (style file, editing notes, component library, `profile.md`; `references/workspace.md`). The fact check and the decisions run in parallel with the lead's edit plan. **The order inside the phase:**
+1. The lead drafts the plan's fixes, devices and beat sheet (3.3) and the decisions and look options (3.2).
+2. Chapter planners draft their beat rows from that draft (3.4); nothing is approved yet.
+3. The lead merges the rows into `plan/edit-plan.md` and checks every number against the fact check.
+4. **G1 approves the whole plan at once** (3.5): devices, beats, look and decisions. Only then is anything built or rendered, and `plan/beats.json` is written (3.6).
 
 ## 3.1 Fact check (sub-agent, mandatory, before any graphic)
 Open every source in the script's sources table and verify each number, name, place, year and quote against what was **actually said**. Write `plan/fact-check.md`: first a short "needs a decision" list (hero moments, speech-versus-source conflicts), then one row per claim:
@@ -23,12 +27,12 @@ Fill the table in `references/decisions.md` into `plan/decisions.md`, each with 
 3. **Fonts:** headline and body from the style file, or 2 pairings shown at G1.
 4. **Icon, illustration, people-figure and clip-edge style:** from the style file, or options shown at G1 on real frames of this video; the clip-edge rules in `taste.md` always apply.
 5. **Music moods per section, and the energy curve.**
-6. **Look test:** needed when the look is new (no style file, or a changed one). Then render one 40–60 s section as part of G1.
+6. **Look test:** needed when the look is new (no style file, or a changed one). It is a **sheet of stills**, not a render: one 40–60 s section's key beats drawn in the proposed look as 1-frame compositions over real frames of the cut at their moments (three per beat at most), part of the G1 package. Nothing renders before G1; motion of the new look is judged on the storyboard and the first 360p.
 
 ## 3.3 The edit plan (lead, first)
-Copy `templates/edit-plan.md` to `plan/edit-plan.md` and write it from the word-timed transcript before anything is built:
+Write `plan/edit-plan.md` (phase 0 copied the template there once; never copy it again over a plan in progress) from the word-timed transcript before anything is built:
 1. **Fixes from the last video:** every note of the last video (its `feedback.md`, its approvals, the workspace editing notes) turned into a concrete, checkable fix for this one.
-2. **Recurring devices:** invent 6-9 for this story. Each is an object from the speaker's words (not a generic chart or a box), built once with states, and called back when the speaker refers back to it, changed by what was learned. The hook seeds 3-5 of them; the close returns to the opening device. One device per idea: related beats live inside one scene and the camera moves inside it.
+2. **Recurring devices (proposed):** invent 6-9 for this story. Each is an object from the speaker's words (not a generic chart or a box), built once with states, and called back when the speaker refers back to it, changed by what was learned. The hook seeds 3-5 of them; the close returns to the opening device. One device per idea: related beats live inside one scene and the camera moves inside it.
 3. **Beat sheet:** go through the transcript sentence by sentence; every beat quoted from the speaker's words, with what the viewer sees acting out those words, what changes on which key word, and the mode (below). When the reviewer names earlier videos as the bar, study them first and write the playbook (`references/motion.md`, section 1).
 4. **Rough cut vs final cut:** what can be done now and what waits (phase 2, 2.5).
 5. **Decisions for the user**, each with a default.
@@ -36,7 +40,7 @@ Copy `templates/edit-plan.md` to `plan/edit-plan.md` and write it from the word-
 **Components:** a component from the workspace library (`components` key) or an earlier video is used only at a **100 % fit**: the same idea, the same order of beats, every element matching the speaker's words. At 90 % it is a new purpose-built graphic in the video's style (it can be offered back to the library at phase 9). Write the fit in each beat ("100 % <name>" or "new").
 
 ## 3.4 Beat tables (parallel planners, one per chapter)
-Each planner gets the approved devices and its chapter of the beat sheet, the taste, the editing notes and the fact check, and turns them into a table: start words | mode | visual | what changes on which word | sound | fit. Planners **follow the edit plan; they don't re-invent it.** A beat that can't work (timing, budget, fit) goes back to the lead. Modes:
+Each planner gets the lead's draft devices and its chapter of the draft beat sheet, the taste, the editing notes and the fact check, and turns them into a table: start words | mode | visual | what changes on which word | sound | fit. Planners **follow the lead's draft; they don't re-invent it.** A beat that can't work (timing, budget, fit) goes back to the lead before G1, so the user approves one consistent plan. Modes:
 - **Face:** speaker only.
 - **Side:** the speaker pushed in and slid aside, with a panel on the free side.
 - **Full:** a full-screen graphic, within the face-time share the decisions set.
@@ -62,4 +66,7 @@ The lead merges the tables into `plan/edit-plan.md`, together with:
 - the asset budget, with the estimated cost of each batch (from each provider's own pricing) and which account pays
 
 ## 3.5 Gate G1
-Present `plan/edit-plan.md`, the decisions and any look options in one message, with a ten-line summary in the message itself (structure, devices, hero hits, clips, music, the decisions with their defaults): a long plan file can't be approved from a question alone. Ask: approve, approve with changes, or rework. Log the answer in `plan/approvals.md`. After approval, nothing in the plan is asked again, and the builders start (phase 5).
+Present `plan/edit-plan.md`, the decisions, any look options and the look test sheet (if the look is new) in one message, with a ten-line summary in the message itself (structure, devices, hero hits, clips, music, the decisions with their defaults): a long plan file can't be approved from a question alone. Ask: approve, approve with changes, or rework. Log the answer in `plan/approvals.md`. After approval, nothing in the plan is asked again, and the builders start (phase 5).
+
+## 3.6 After G1: the beats file
+Write `plan/beats.json` from the approved plan: `[{"id", "s", "e", "kind"}]`, one entry per beat, `s` and `e` in output seconds (the timeline = the cut 1:1; resolve each beat's quoted start words with `scripts/word_times.py`; a `MISSING` line (exit 1) means the quoted words don't match the transcript: fix the phrase in the plan, never skip the beat), `kind` `"clip"`, `"card"` or `"beat"`. `scripts/edit_sheet.py` reads it for the storyboard and review sheets (phase 5, 5.4). Regenerate it whenever the edit plan changes (a re-anchor on the final cut, a notes round).

@@ -245,7 +245,7 @@ and the late packaging step finishes it. Template: `templates/packaging.md`.
 | `script-rounds/NN-speaker.md`, `script-rounds/NN-claude.md` | script-writing (NN = round, from `01`) |
 | `said.md` (optional) | the human: the words of the final cut, when the video wasn't read word for word from `script.md` |
 | `microcontent/` | atomize-extract, atomize-create |
-| `source/`, `analysis/`, `transcript/`, `plan/`, `motion/`, `renders/`, `feedback.md`, `pipeline-progress.md` (the edit project) | talking-head-explainer-pipeline |
+| `source/`, `analysis/`, `transcript/`, `plan/`, `assets/`, `motion/`, `versions/`, `renders/`, `youtube/`, `feedback.md`, `pipeline-progress.md`, `CREDITS.md` (the edit project) | talking-head-explainer-pipeline |
 
 ## Micro content files (atomize)
 
@@ -292,7 +292,7 @@ The editing pipeline reads an optional `## Editing` section of `videopowers.md`.
 - components: editing/components/    # optional component library; no fallback
 ```
 
-It works in the video's folder, reads `script.md`, `said.md`, `research.md` and `packaging.md` there, and at the end appends the delivered master to the registry row's note (it never changes the status). Formats: `talking-head-explainer-pipeline/references/workspace.md`.
+It works in the video's folder, reads `script.md`, `said.md`, `research.md` and `packaging.md` there, and at the end appends the delivered master to the registry row's note. It doesn't run the status sync above and never changes the registry status: by the edit, the status is the human's (`recorded`, `published`). Formats: `talking-head-explainer-pipeline/references/workspace.md`.
 
 ## Setup
 

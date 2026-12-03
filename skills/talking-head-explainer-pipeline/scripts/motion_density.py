@@ -3,7 +3,7 @@ reference videos the reviewer named (references/motion.md, section 1). Needs ffm
 Usage: uv run --no-project --with numpy python motion_density.py VIDEO [VIDEO ...] [--still 3] [--from S --to S]
 Prints per video: events per minute, share of frames in motion, frozen runs longer than --still seconds (count, total,
 and their times, so chapter cards and deliberate holds can be told apart from real gaps)."""
-import argparse, subprocess
+import argparse, subprocess, sys
 import numpy as np
 
 ap = argparse.ArgumentParser()
@@ -12,16 +12,22 @@ ap.add_argument("--still", type=float, default=3.0, help="report still runs long
 ap.add_argument("--from", dest="t0", type=float, default=None)
 ap.add_argument("--to", dest="t1", type=float, default=None)
 a = ap.parse_args()
+if a.t1 is not None and a.t1 <= (a.t0 or 0):
+    ap.error("--to must be after --from")
+bad = 0
 W, H, FPS = 96, 54, 10
 for f in a.videos:
-    cmd = ["ffmpeg", "-v", "error"]
+    cmd = ["ffmpeg", "-nostdin", "-v", "error"]
     if a.t0 is not None:
         cmd += ["-ss", str(a.t0)]
     if a.t1 is not None:
         cmd += ["-t", str(a.t1 - (a.t0 or 0))]
     cmd += ["-i", f, "-vf", f"fps={FPS},scale={W}:{H},format=gray", "-f", "rawvideo", "-"]
-    raw = subprocess.run(cmd, capture_output=True).stdout
-    fr = np.frombuffer(raw, np.uint8).reshape(-1, H, W).astype(np.float32)
+    r = subprocess.run(cmd, capture_output=True)
+    if r.returncode != 0:
+        print(f"{f}: ffmpeg could not read it ({r.stderr.decode(errors='replace').strip()[-200:]})", file=sys.stderr)
+        bad += 1; continue
+    fr = np.frombuffer(r.stdout, np.uint8).reshape(-1, H, W).astype(np.float32)
     if len(fr) < 2:
         print(f"{f}: no frames"); continue
     d = np.abs(np.diff(fr, axis=0)).mean(axis=(1, 2))
@@ -42,3 +48,4 @@ for f in a.videos:
           f"still runs > {a.still:g}s: {len(long)} ({sum(x[1] for x in long):.0f}s)")
     for t, dur in long:
         print(f"   {int(t // 60)}:{t % 60:04.1f}  {dur:.1f}s")
+sys.exit(1 if bad else 0)
