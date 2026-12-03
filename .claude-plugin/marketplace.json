@@ -12,7 +12,7 @@
       "name": "videopowers",
       "source": "./",
       "description": "A factory for making YouTube videos with Claude Code: skills for scripting, packaging, rough-cutting camera footage, building motion graphics in Remotion, and turning each video into LinkedIn micro content.",
-      "version": "0.10.0"
+      "version": "0.11.0"
     }
   ]
 }

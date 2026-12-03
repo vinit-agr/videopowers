@@ -19,6 +19,10 @@ ideation ─► research + outline ─► script ─► record ─► rough cut 
                                                                                (micro content: LinkedIn posts + a newsletter article)
 ```
 
+`talking-head-explainer-pipeline` is the end-to-end alternative to the mg-*
+stages: from the cut and the script to a verified master in one run (with its
+own look file and Remotion kit), then the package. Pick one path per video.
+
 The micro content branch starts at the final cut, in parallel with the motion
 graphics: it needs only what was said and the research, not the graphics. The
 posts are ready when the video goes live; the video's link is added afterwards
@@ -34,6 +38,7 @@ with one command.
 | `packaging-kit` | post | late packaging: chapters with timestamps and the final description (early packaging lives in content-ideation) | planned |
 | `footage-rough-cut` | edit | camera recordings + script → retake-cleaned rough cut on a Resolve timeline | **built** |
 | `natural-footage-rough-cut` | edit | improvised recordings from prompt cards (`natural_script.md`) → finished rough cut, retakes found by meaning, with judgment-call markers + a review reel | **built** |
+| `talking-head-explainer-pipeline` | edit, end to end | rough or final cut + script → plan, b-roll, motion graphics, music and SFX, review rounds, a verified 4K master, then the package and a teach step, in one run with its own look file and Remotion kit; the mg-* skills are the stage-by-stage alternative | **built** |
 | `mg-setup` | motion graphics | final-cut MP4 + script → per-video Remotion project, beat sheet, word timestamps | **built** |
 | `mg-layout` | motion graphics | layout timeline (doc = source of truth) → placeholder composition for review | **built** |
 | `mg-design` | motion graphics | look & feel → style package (design-system.md + tokens.ts), previewed as a probe reel on real footage in Studio | **built** |

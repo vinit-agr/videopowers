@@ -1,6 +1,6 @@
 ---
 name: mg-setup
-description: Use when a final-cut video (MP4 with ~2s black gaps between chapters) and its script.md need to become a per-video Remotion project for motion graphics. Scaffolds from the plugin template with Remotion-safe mezzanine footage, a beat sheet from the chapter markers, word-level timestamps, and one named sequence per chapter. First stage of the mg pipeline, before mg-layout.
+description: Use when a final-cut video (MP4 with ~2s black gaps between chapters) and its script.md need to become a per-video Remotion project for motion graphics. Scaffolds from the plugin template with Remotion-safe mezzanine footage, a beat sheet from the chapter markers, word-level timestamps, and one named sequence per chapter. First stage of the mg pipeline, before mg-layout. To take the cut all the way to a finished master in one run, use talking-head-explainer-pipeline instead.
 ---
 
 # mg-setup
